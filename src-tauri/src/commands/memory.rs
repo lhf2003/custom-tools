@@ -358,6 +358,19 @@ fn wemm_model_dir(app_data: &std::path::Path) -> std::path::PathBuf {
 }
 
 /// uv.exe 解析：exe 同目录（生产打包形态）> PATH（开发形态）
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
+/// 静默子进程：GUI 程序拉起 console 程序（uv/python/nvidia-smi）会被新配可见控制台，压制弹窗
+fn quiet_cmd<S: AsRef<std::ffi::OsStr>>(program: S) -> std::process::Command {
+    let mut cmd = std::process::Command::new(program);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    cmd
+}
+
 fn resolve_uv() -> Option<std::path::PathBuf> {
     if let Ok(exe) = std::env::current_exe() {
         if let Some(dir) = exe.parent() {
@@ -367,7 +380,7 @@ fn resolve_uv() -> Option<std::path::PathBuf> {
             }
         }
     }
-    std::process::Command::new("uv")
+    quiet_cmd("uv")
         .arg("--version")
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
@@ -405,7 +418,7 @@ fn model_complete(model_dir: &std::path::Path) -> bool {
 
 /// GPU 检测：nvidia-smi 随驱动必装且入 PATH，能列出 GPU 即视为可用
 fn gpu_available() -> bool {
-    std::process::Command::new("nvidia-smi")
+    quiet_cmd("nvidia-smi")
         .arg("-L")
         .stdout(std::process::Stdio::piped())
         .stderr(std::process::Stdio::null())
@@ -468,7 +481,7 @@ fn run_env_install(app: &tauri::AppHandle) -> Result<(), String> {
     // 阶段 1: uv sync 建 venv 装依赖（torch 等 ~2.5GB, 清华镜像）
     if !venv_py.exists() {
         emit_env_progress(app, "deps", None, "安装 Python 依赖（约 2.5GB，首次较慢）…");
-        let output = std::process::Command::new(&uv)
+        let output = quiet_cmd(&uv)
             .arg("sync")
             .arg("--project")
             .arg(&sidecar_dir)
@@ -487,7 +500,7 @@ fn run_env_install(app: &tauri::AppHandle) -> Result<(), String> {
     // 阶段 2: 下载模型（~5.1GB, hf-mirror, 断点续传）
     if !model_complete(&model_dir) {
         emit_env_progress(app, "model", Some(0), "下载 WeMM 模型（约 5.1GB）…");
-        let mut child = std::process::Command::new(&venv_py)
+        let mut child = quiet_cmd(&venv_py)
             .arg(sidecar_dir.join("download_model.py"))
             .arg(&model_dir)
             .stdout(std::process::Stdio::null())

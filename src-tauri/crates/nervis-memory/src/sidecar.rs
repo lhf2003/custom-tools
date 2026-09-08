@@ -13,6 +13,12 @@ use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+/// GUI 父进程拉起 console 子系统的 python.exe 会被 Windows 新配可见控制台（弹 cmd 黑窗），必须压制
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x08000000;
+
 /// 空闲回收阈值（显存 5.1GB 常驻代价高；重新拉起冷启动 ~15s 由下一次查询承担）
 const IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
 /// 帧长上限（对齐 Python 侧 64MB：视频 base64 单段 ~2.7MB）
@@ -139,14 +145,17 @@ impl SidecarEmbedder {
     }
 
     fn spawn(&self, state: &mut SidecarState) -> Result<()> {
-        let mut child = Command::new(&self.python)
-            .arg(&self.server)
+        let mut cmd = Command::new(&self.python);
+        cmd.arg(&self.server)
             .env("NERVIS_WEMM_MODEL_DIR", &self.model_dir)
             .env("PYTHONIOENCODING", "utf-8")
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             // sidecar 日志走 stderr，不干扰协议帧；host 场景被浏览器吞掉，安全
-            .stderr(Stdio::inherit())
+            .stderr(Stdio::inherit());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let mut child = cmd
             .spawn()
             .with_context(|| format!("启动 sidecar 失败: {}", self.python.display()))?;
 
