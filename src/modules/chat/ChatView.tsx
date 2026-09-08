@@ -117,7 +117,8 @@ export function ChatView() {
         return;
       }
       setPlayingIdx(idx);
-      void speakMarkdown(content).catch(() => setPlayingIdx(null));
+      // 手动点击重播:绕过「自动播报」开关(manual 语义见 speech.ts)
+      void speakMarkdown(content, { manual: true }).catch(() => setPlayingIdx(null));
     },
     [playingIdx],
   );

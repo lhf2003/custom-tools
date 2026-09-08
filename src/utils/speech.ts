@@ -2,8 +2,9 @@ import { invoke } from '@tauri-apps/api/core';
 
 /**
  * 语音播报公共入口(Moss 流式 TTS)。
- * 开关/Key/音频设备裁决全部收口在 Rust 端(moss_tts_speak 静默跳过),
+ * Key/音频设备裁决收口在 Rust 端(moss_tts_speak 静默跳过),
  * 前端触发点无脑调、失败静默——播报是增强体验,不反过来打扰。
+ * 「自动播报」开关只管自动触发(陪伴弹窗/回复完成);手动点击传 manual: true 绕过。
  */
 
 /** markdown → 口语文本:代码段/标记符号念出来全是噪音,播报前剥掉 */
@@ -32,16 +33,17 @@ export function stripForSpeech(text: string): string {
   );
 }
 
-/** 播报纯文本(toast 文案等本身干净的文本)。返回 Promise:手动触发场景靠 catch 清播放态 */
-export function speakText(text: string): Promise<void> {
+/** 播报纯文本(toast 文案等本身干净的文本)。返回 Promise:手动触发场景靠 catch 清播放态。
+ *  manual: true 表示用户手动点击(翻译喇叭/消息重播),不受「自动播报」开关约束 */
+export function speakText(text: string, opts?: { manual?: boolean }): Promise<void> {
   const t = text.trim();
   if (!t) return Promise.resolve();
-  return invoke('moss_tts_speak', { text: t });
+  return invoke('moss_tts_speak', { text: t, manual: opts?.manual === true });
 }
 
 /** 播报 markdown 文本(聊天回复):先剥标记再念 */
-export function speakMarkdown(markdown: string): Promise<void> {
-  return speakText(stripForSpeech(markdown));
+export function speakMarkdown(markdown: string, opts?: { manual?: boolean }): Promise<void> {
+  return speakText(stripForSpeech(markdown), opts);
 }
 
 /** 停止当前播报(toast 关闭/发新消息/取消生成时) */

@@ -19,7 +19,7 @@ use crate::companion::analyzer;
 
 /// 默认音色(LHF 2026-08-12 选定);settings 表 moss_voice_id 可覆盖
 const DEFAULT_VOICE_ID: &str = "91d06f93-c5dc-52a8-92d6-335008306e95";
-/// 自动播报总开关(settings 表;缺省开,设 "false" 关)
+/// 自动播报总开关(settings 表;缺省开,设 "false" 关;手动点播报按钮不查此开关)
 const ENABLED_SETTING: &str = "moss_tts_enabled";
 const VOICE_SETTING: &str = "moss_voice_id";
 const SPEED_SETTING: &str = "moss_tts_speed";
@@ -181,20 +181,23 @@ fn parse_pcm_format(resp: &reqwest::Response) -> Result<(u16, u32), String> {
 }
 
 /// 语音播报:文本 → 流式 TTS → 即收即播。
-/// 开关/Key/音频设备任一不可用都静默 Ok(()),前端无需判断;新播报自动打断旧播报。
+/// 自动播报(陪伴弹窗/回复完成)受总开关约束;manual=true 是手动点击的显式意图,直接播。
+/// Key/音频设备不可用都静默跳过,前端无需判断;新播报自动打断旧播报。
 #[tauri::command]
 pub async fn moss_tts_speak(
     app_handle: AppHandle,
     db_state: State<'_, crate::db::DatabaseState>,
     tts_state: State<'_, TtsState>,
     text: String,
+    manual: Option<bool>,
 ) -> Result<(), String> {
-    // 总开关后端收口:toast/聊天等触发点无脑调,此处统一裁决
+    // 总开关只裁决自动播报;手动触发绕过(2026-09-08 语义修正:此前手动点击也被
+    // 静默 Ok 跳过,按钮停在「播放中」假态且无声——开关语义以设置页「自动播报」文案为准)
     let enabled = analyzer::load_setting(&db_state.0, ENABLED_SETTING)
         .map(|v| v != "false")
         .unwrap_or(true);
     let text = text.trim().to_string();
-    if !enabled || text.is_empty() {
+    if (!enabled && manual != Some(true)) || text.is_empty() {
         return Ok(());
     }
 

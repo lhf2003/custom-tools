@@ -50,9 +50,10 @@ export function useSpeechPlayback({ onPlaybackChange }: UseSpeechPlaybackOptions
         return;
       }
       updatePlaying(target);
+      // 手动点击:绕过「自动播报」开关(manual 语义见 speech.ts)
       // invoke 直接失败（未配 Key 等 Rust 端前置 Err）回本——只清自己这次，
       // 期间若已切到别的播报不抢清
-      speakText(trimmed).catch(() => {
+      speakText(trimmed, { manual: true }).catch(() => {
         if (playingRef.current === target) updatePlaying(null);
       });
     },
