@@ -3,10 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CM Spike - JSON 代码块</title>
+    <title>CM Spike - 即时渲染验证</title>
+    <style>
+      /* 模拟玻璃面板上的深色壁纸，让白纱选区溢出可显形 */
+      body {
+        margin: 0;
+        background: linear-gradient(160deg, #3a2a1a 0%, #1a2530 60%, #101418 100%);
+      }
+      .markdown-editor-container {
+        max-width: 860px;
+        height: 100vh;
+        margin: 0 auto;
+        background: rgba(30, 30, 34, 0.55);
+      }
+    </style>
   </head>
   <body data-theme="dark">
-    <div id="editor" class="markdown-editor-container"></div>
+    <div class="markdown-editor-container">
+      <div class="cm-editor-root">
+        <div id="editor" class="cm-editor-host"></div>
+      </div>
+    </div>
     <script type="module" src="/src/dev-cm-spike.ts"></script>
   </body>
 </html>

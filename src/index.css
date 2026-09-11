@@ -967,10 +967,10 @@ input[type='range']:active + .range-readout {
   }
 }
 
-/* Selection Styles */
+/* Selection Styles：蓝底保留文字原色（VS Code 行为），
+   不再强制白字——避免 markdown 编辑器失焦时选中代码的语法高亮全褪色 */
 ::selection {
   background: rgba(59, 130, 246, 0.5);
-  color: white;
 }
 
 /* Input focus reset */

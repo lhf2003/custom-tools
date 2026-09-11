@@ -34,6 +34,8 @@
 
   /* 代码高亮专属色（块底走灰纱：半透不透死，玻璃面板上透得出主题渐变） */
   --cm-hl-bg: var(--cm-scrim-chip);
+  /* 选区：Windows 系统选中蓝（#0078D4）纱化，drawSelection 自绘层使用 */
+  --cm-selection-bg: rgba(0, 120, 212, 0.35);
   --cm-hl-comment: var(--cm-text-disabled);
   --cm-hl-keyword: var(--cm-accent-purple);
   --cm-hl-string: var(--cm-accent-green);
@@ -63,6 +65,10 @@
   --cm-scrim-code: rgba(0, 0, 0, 0.07);
   --cm-scrim-chip: rgba(0, 0, 0, 0.06);
   --cm-scrim-button: rgba(0, 0, 0, 0.08);
+
+  /* 浅底选中蓝：0.22 在代码块灰底上几乎不可见，提到 0.32 保证选中态可读，
+     不盖正文（正文/语法色均为深档，对比足够） */
+  --cm-selection-bg: rgba(0, 120, 212, 0.32);
 }
 
 /* ============================================
@@ -111,14 +117,34 @@
   color: var(--cm-text-disabled);
 }
 
-/* 选区（!important 压 CM6 运行时注入的基础主题） */
+/* 选区（!important 压 CM6 运行时注入的基础主题）；
+   系统选中蓝纱，非白纱——蓝底下语法高亮色仍可读，观感对齐 Windows 选中态 */
 .markdown-editor-container .cm-editor .cm-selectionBackground,
 .markdown-editor-container .cm-editor.cm-focused .cm-selectionBackground {
-  background: var(--cm-bg-active) !important;
+  background: var(--cm-selection-bg) !important;
+}
+
+/* 原生 ::selection 兜底：编辑器失焦时 drawSelection 层被 CM6 压成透明，
+   浏览器原生选区接管——背景对齐系统蓝，文字保持正文色不刷白
+   （不用 color: inherit：Chromium 对 ::selection 伪元素的 inherit 取源不可靠） */
+.markdown-editor-container .cm-editor ::selection {
+  background: var(--cm-selection-bg);
+  color: var(--cm-text-primary);
 }
 
 .markdown-editor-container .cm-editor .cm-selectionMatch {
   background: var(--cm-scrim-chip) !important;
+}
+
+/* drawSelection 跨行选区的中间行画通栏矩形，左右缘算到 .cm-content 边缘
+   （含 padding 0 24px），比代码块卡片边框左右各宽出 22px，透明窗口上露出
+   白纱竖条。层本体 contain:size 无确定尺寸，须补 bottom/right 撑满
+   scrollDOM，再用 clip-path 对称裁剪（clip 不移动子元素坐标系，overflow
+   方案只能裁一侧）。24px 与上方 .cm-content padding 同步。 */
+.cm-editor-host .cm-selectionLayer {
+  bottom: 0;
+  right: 0;
+  clip-path: inset(0 24px 0 24px);
 }
 
 .cm-editor-host .cm-cursor {
@@ -314,6 +340,12 @@
   padding: 10px 0;
   height: 0;
   box-sizing: content-box;
+}
+
+/* 无序列表圆点（替换行首 -，原空格保留，几何与源码态近似） */
+.cm-list-bullet {
+  color: var(--cm-text-secondary);
+  user-select: none;
 }
 
 .cm-hr-widget::before {

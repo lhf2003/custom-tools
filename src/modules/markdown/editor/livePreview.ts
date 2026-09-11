@@ -11,6 +11,9 @@ import { syntaxTree } from '@codemirror/language';
  * - 引用块：行装饰（左侧竖条 + 纱层底），光标在内也保持（不抢编辑）
  * - 一/二级标题：行装饰底部分隔线（字号字重由 HighlightStyle 负责）
  * - 行内代码：chip 装饰（粉底色），反引号由 HighlightStyle 淡显
+ * - 加粗/斜体/删除线：光标不在强调区间时隐藏首尾标记（** * ~~），
+ *   字形样式由 HighlightStyle 承担
+ * - 无序列表：光标不在该列表项时行首 - 替换为圆点（有序列表数字保留淡显）
  * 链接/表格/图片保持源码态（明确的范围裁剪）。
  */
 
@@ -66,6 +69,23 @@ class HorizontalRuleWidget extends WidgetType {
     const div = document.createElement('div');
     div.className = 'cm-hr-widget';
     return div;
+  }
+
+  override ignoreEvent(): boolean {
+    return true;
+  }
+}
+
+class ListBulletWidget extends WidgetType {
+  override eq(): boolean {
+    return true;
+  }
+
+  override toDOM(): HTMLElement {
+    const span = document.createElement('span');
+    span.className = 'cm-list-bullet';
+    span.textContent = '•';
+    return span;
   }
 
   override ignoreEvent(): boolean {
@@ -133,6 +153,29 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
             }
           }
           return true;
+        }
+        case 'StrongEmphasis':
+        case 'Emphasis':
+        case 'Strikethrough': {
+          // 光标不在强调区间时隐藏首尾标记（** * ~~），字形样式由 HighlightStyle 承担。
+          // return true 继续下降：嵌套强调（***x***）的内层标记与行内代码照常处理
+          if (selectionIntersects(node.from, node.to)) return true;
+          const markName = node.name === 'Strikethrough' ? 'StrikethroughMark' : 'EmphasisMark';
+          for (const mark of node.node.getChildren(markName)) {
+            ranges.push(Decoration.replace({}).range(mark.from, mark.to));
+          }
+          return true;
+        }
+        case 'ListMark': {
+          // 仅无序列表：光标不在该列表项时行首 - 替换为圆点。
+          // 有序列表数字是内容的一部分（第几项），保留淡显不隐藏。
+          const item = node.node.parent;
+          if (!item || item.parent?.name !== 'BulletList') return true;
+          if (selectionIntersects(item.from, item.to)) return false;
+          ranges.push(
+            Decoration.replace({ widget: new ListBulletWidget() }).range(node.from, node.to),
+          );
+          return false;
         }
         case 'InlineCode': {
           ranges.push(Decoration.mark({ class: 'cm-inlinecode-chip' }).range(node.from, node.to));
