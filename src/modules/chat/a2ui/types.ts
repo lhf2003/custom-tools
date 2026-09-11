@@ -1,4 +1,5 @@
-// A2UI v0.9 协议类型（与后端 a2ui.rs 校验器、render_ui 工具描述对齐）
+// A2UI v1.0 协议类型（与后端 a2ui.rs 校验器、render_ui 工具描述对齐）
+// v1.0 与 v0.9 的唯一差异：createSurface 可内联 components/dataModel 一条消息建面
 
 export interface A2uiTheme {
   primaryColor?: string;
@@ -20,6 +21,10 @@ export interface A2uiMessage {
     catalogId?: string;
     theme?: A2uiTheme;
     sendDataModel?: boolean;
+    /** v1.0 内联形态：创建时直接携带组件表 */
+    components?: A2uiComponentDef[];
+    /** v1.0 内联形态：创建时直接携带数据模型 */
+    dataModel?: unknown;
   };
   updateComponents?: { surfaceId: string; components: A2uiComponentDef[] };
   updateDataModel?: { surfaceId: string; path?: string; value?: unknown };

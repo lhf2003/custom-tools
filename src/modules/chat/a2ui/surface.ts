@@ -26,6 +26,17 @@ export function applyMessages(state: SurfaceState, messages: A2uiMessage[]): Sur
         theme: msg.createSurface.theme,
         sendDataModel: msg.createSurface.sendDataModel ?? false,
       };
+      // v1.0 内联形态：createSurface 可直接携带组件表与数据模型
+      if (Array.isArray(msg.createSurface.components)) {
+        const components = { ...next.components };
+        for (const c of msg.createSurface.components) {
+          components[c.id] = c;
+        }
+        next = { ...next, components };
+      }
+      if (msg.createSurface.dataModel !== undefined) {
+        next = { ...next, dataModel: msg.createSurface.dataModel };
+      }
     } else if (msg.updateComponents) {
       const components = { ...next.components };
       for (const c of msg.updateComponents.components) {

@@ -1,5 +1,7 @@
 // 展示组件：Text / Image / Icon / Video / AudioPlayer
 
+import ReactMarkdown from 'react-markdown';
+import remarkGfm from 'remark-gfm';
 import {
   Star, Heart, Check, X, Info, AlertTriangle, AlertCircle, Calendar, Clock,
   User, Users, Home, Search, Settings, Folder, File, Download, Upload,
@@ -7,10 +9,11 @@ import {
   Unlock, Eye, Globe, MapPin, RefreshCw, Send, Copy, HelpCircle,
   type LucideIcon,
 } from 'lucide-react';
+import { MdLink } from '../../mdAtoms';
 import { toDisplayString } from '../functions';
 import { useA2ui } from '../render';
 import type { A2uiComponentDef } from '../types';
-import { sanitizeA2uiUrl } from './url';
+import { resolveA2uiUrl } from './url';
 
 export const DISPLAY_TYPES = new Set(['Text', 'Image', 'Icon', 'Video', 'AudioPlayer']);
 
@@ -40,8 +43,24 @@ function Text({ def }: { def: A2uiComponentDef }) {
   const { resolve } = useA2ui();
   const text = toDisplayString(resolve(def.text));
   const variant = typeof def.variant === 'string' ? def.variant : 'body';
+  // markdown 子集（对齐官方 v0.9.1 行为）：加粗/斜体/删除线/行内代码/链接；
+  // 结构元素（标题/列表/图片）不在子集内——有专门组件，unwrapDisallowed 保证行内渲染
   return (
-    <div className={TEXT_VARIANTS[variant] ?? TEXT_VARIANTS.body}>{text}</div>
+    <div className={TEXT_VARIANTS[variant] ?? TEXT_VARIANTS.body}>
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        allowedElements={['strong', 'em', 'del', 'code', 'a']}
+        unwrapDisallowed
+        components={{
+          a: MdLink,
+          code: ({ children }) => (
+            <code className="bg-white/10 rounded px-1 py-0.5 text-[0.85em]">{children}</code>
+          ),
+        }}
+      >
+        {text}
+      </ReactMarkdown>
+    </div>
   );
 }
 
@@ -49,7 +68,7 @@ function Image({ def }: { def: A2uiComponentDef }) {
   const { resolve } = useA2ui();
   const raw = toDisplayString(resolve(def.url));
   if (!raw) return null;
-  const url = sanitizeA2uiUrl(raw);
+  const url = resolveA2uiUrl(raw);
   if (!url) {
     return <BlockedUrl />;
   }
@@ -74,7 +93,7 @@ function Video({ def }: { def: A2uiComponentDef }) {
   const { resolve } = useA2ui();
   const raw = toDisplayString(resolve(def.url));
   if (!raw) return null;
-  const url = sanitizeA2uiUrl(raw);
+  const url = resolveA2uiUrl(raw);
   if (!url) {
     return <BlockedUrl />;
   }
@@ -87,7 +106,7 @@ function AudioPlayer({ def }: { def: A2uiComponentDef }) {
   const { resolve } = useA2ui();
   const raw = toDisplayString(resolve(def.url));
   if (!raw) return null;
-  const url = sanitizeA2uiUrl(raw);
+  const url = resolveA2uiUrl(raw);
   if (!url) {
     return <BlockedUrl />;
   }

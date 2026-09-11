@@ -46,7 +46,8 @@ pub struct MemoryOpenResult {
 /// 剪贴板图片路径批量解析：source_ref=clipboard-<id> → clipboard_history.content
 /// （一次 IN 查询，避免逐条 join；仅收集图片条目，文本剪贴板不查。
 ///  文件已删（剪贴板历史过期清理）的不给路径，前端走占位降级）
-fn resolve_clip_image_paths(
+/// pub(crate)：聊天记忆来源卡（companion::tools）复用同一组装
+pub(crate) fn resolve_clip_image_paths(
     conn: &Connection,
     items: &[MemoryItem],
 ) -> Result<std::collections::HashMap<i64, String>, String> {
@@ -78,7 +79,8 @@ fn resolve_clip_image_paths(
 }
 
 /// MemoryItem → DTO（浏览态无相似度，score 填 0）
-fn item_to_dto(
+/// pub(crate)：聊天记忆来源卡（companion::tools）复用同一组装
+pub(crate) fn item_to_dto(
     item: MemoryItem,
     score: f32,
     clip_paths: &std::collections::HashMap<i64, String>,

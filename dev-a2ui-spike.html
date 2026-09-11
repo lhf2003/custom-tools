@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>A2UI v1.0 Spike - 来源卡/markdown 验证</title>
+    <script>
+      // 纯 vite 环境无 Tauri 运行时：垫 __TAURI_INTERNALS__ 让 convertFileSrc 可跑
+      // （产物在真实窗口里该对象恒存在；invoke 拒绝走各组件的 catch 降级路径）
+      window.__TAURI_INTERNALS__ = {
+        // 返回可加载的 data: 图：断言「路径进了渲染」而非「加载失败兜底」（兜底上一轮已验证）
+        convertFileSrc: () =>
+          'data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHdpZHRoPSI4IiBoZWlnaHQ9IjgiLz4=',
+        invoke: () => Promise.reject(new Error('no tauri in spike')),
+      };
+    </script>
+    <style>
+      body {
+        margin: 0;
+        background: linear-gradient(160deg, #1a2530 0%, #14181d 100%);
+        font-family: sans-serif;
+      }
+      .spike-host {
+        max-width: 640px;
+        margin: 0 auto;
+        padding: 24px 16px;
+        display: flex;
+        flex-direction: column;
+        gap: 20px;
+      }
+    </style>
+  </head>
+  <body data-theme="dark">
+    <div class="spike-host" id="root"></div>
+    <script type="module" src="/src/dev-a2ui-spike.tsx"></script>
+  </body>
+</html>

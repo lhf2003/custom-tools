@@ -1,15 +1,19 @@
-//! A2UI v0.9 消息校验（render_ui 工具的服务端守门）。
+//! A2UI v1.0 消息校验（render_ui 工具的服务端守门）。
 //!
 //! 模型经 function calling 产出消息数组，这里做结构校验后才允许 emit 给前端：
 //! 失败原因以文本返回给模型自我纠正（复用 tool-use 循环，无需独立重试通道）。
 //! 校验白名单与前端渲染器能力集保持一致——模型无法产出渲染不了的组件。
+//!
+//! v1.0 与 v0.9 的唯一差异：createSurface 可内联 components/dataModel 一条消息建面。
+//! action 回传维持中文文本走聊天链路（本地传输层选择，与协议版本无关）。
 
 use std::collections::{HashMap, HashSet};
 
 use serde_json::{json, Value};
 
-/// 基础目录全量 19 个组件（与前端渲染器一一对应）
-const ALLOWED_COMPONENTS: [&str; 19] = [
+/// 基础目录 18 个组件 + 2 个系统保留组件（PluginPreview/MemoryHits 由后端直发构造，
+/// 模型不能也不需构造——与前端渲染器一一对应）
+const ALLOWED_COMPONENTS: [&str; 20] = [
     "Text",
     "Image",
     "Icon",
@@ -29,6 +33,7 @@ const ALLOWED_COMPONENTS: [&str; 19] = [
     "ChoicePicker",
     "Slider",
     "PluginPreview",
+    "MemoryHits",
 ];
 
 /// 防失控上限：单次调用的消息数 / 组件总数 / 序列化体积
@@ -98,8 +103,8 @@ pub fn validate_and_apply(
         let obj = msg
             .as_object()
             .ok_or_else(|| format!("messages[{}] 不是对象", i))?;
-        if obj.get("version").and_then(|v| v.as_str()) != Some("v0.9") {
-            return Err(format!("messages[{}] 缺少 version: \"v0.9\"", i));
+        if obj.get("version").and_then(|v| v.as_str()) != Some("v1.0") {
+            return Err(format!("messages[{}] 缺少 version: \"v1.0\"", i));
         }
         let kinds: Vec<&str> = [
             "createSurface",
@@ -129,44 +134,39 @@ pub fn validate_and_apply(
             ));
         }
 
-        if kinds[0] == "updateComponents" {
-            let components = body
-                .get("components")
-                .and_then(|v| v.as_array())
-                .ok_or_else(|| format!("messages[{}].updateComponents 缺少 components 数组", i))?;
-            for c in components {
-                let id = c
-                    .get("id")
-                    .and_then(|v| v.as_str())
-                    .ok_or("组件缺少 id".to_string())?;
-                let ctype = c
-                    .get("component")
-                    .and_then(|v| v.as_str())
-                    .ok_or_else(|| format!("组件「{}」缺少 component", id))?;
-                if !ALLOWED_COMPONENTS.contains(&ctype) {
-                    return Err(format!(
-                        "组件「{}」类型「{}」不在支持列表（{}）",
-                        id,
-                        ctype,
-                        ALLOWED_COMPONENTS.join("/")
-                    ));
-                }
-                validate_action(c, id)?;
-                if new_ids.insert(id.to_string()) && !ids.contains(id) {
-                    component_count += 1;
-                    if component_count > MAX_COMPONENTS {
-                        return Err(format!("组件总数超过 {} 上限", MAX_COMPONENTS));
-                    }
-                }
-                collect_refs(c, id, &mut pending_refs);
+        // v1.0：createSurface 可内联 components/dataModel（一条消息建面）；
+        // dataModel 是任意 JSON 值无需校验，components 走与 updateComponents 同一套校验
+        let inline = if kinds[0] == "createSurface" {
+            match body.get("components") {
+                Some(v) => Some(v.as_array().ok_or_else(|| {
+                    format!("messages[{}].createSurface.components 必须是数组", i)
+                })?),
+                None => None,
             }
-            // 本批全部组件先并入 id 集再查引用（支持同批前向引用）
-            for nid in &new_ids {
-                ids.insert(nid.clone());
-            }
+        } else if kinds[0] == "updateComponents" {
+            Some(
+                body.get("components")
+                    .and_then(|v| v.as_array())
+                    .ok_or_else(|| format!("messages[{}].updateComponents 缺少 components 数组", i))?,
+            )
+        } else {
+            None
+        };
+        if let Some(components) = inline {
+            validate_component_list(
+                components,
+                &mut ids,
+                &mut new_ids,
+                &mut component_count,
+                &mut pending_refs,
+            )?;
         }
     }
 
+    // 本批全部组件先并入 id 集再查引用（支持同批前向引用）
+    for nid in &new_ids {
+        ids.insert(nid.clone());
+    }
     for (owner, r) in &pending_refs {
         if !ids.contains(r) {
             return Err(format!("组件「{}」引用了不存在的 id「{}」", owner, r));
@@ -185,6 +185,44 @@ pub fn validate_and_apply(
     if messages.iter().any(|m| m.get("deleteSurface").is_some()) {
         state.created = false;
         state.component_ids.clear();
+    }
+    Ok(())
+}
+
+/// 校验一批组件定义并累积 id/引用（createSurface 内联与 updateComponents 共用）：
+/// id/component 必填、组件类型白名单、action 结构、组件数上限、id 引用收集。
+fn validate_component_list(
+    components: &[Value],
+    ids: &mut HashSet<String>,
+    new_ids: &mut HashSet<String>,
+    component_count: &mut usize,
+    pending_refs: &mut Vec<(String, String)>,
+) -> Result<(), String> {
+    for c in components {
+        let id = c
+            .get("id")
+            .and_then(|v| v.as_str())
+            .ok_or("组件缺少 id".to_string())?;
+        let ctype = c
+            .get("component")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| format!("组件「{}」缺少 component", id))?;
+        if !ALLOWED_COMPONENTS.contains(&ctype) {
+            return Err(format!(
+                "组件「{}」类型「{}」不在支持列表（{}）",
+                id,
+                ctype,
+                ALLOWED_COMPONENTS.join("/")
+            ));
+        }
+        validate_action(c, id)?;
+        if new_ids.insert(id.to_string()) && !ids.contains(id) {
+            *component_count += 1;
+            if *component_count > MAX_COMPONENTS {
+                return Err(format!("组件总数超过 {} 上限", MAX_COMPONENTS));
+            }
+        }
+        collect_refs(c, id, pending_refs);
     }
     Ok(())
 }
@@ -283,6 +321,21 @@ fn collect_refs(component: &Value, owner: &str, out: &mut Vec<(String, String)>)
     }
 }
 
+/// summarize 重放：组件按 id 收集进表（保序），createSurface 内联与 updateComponents 共用
+fn collect_summary_components<'a>(
+    list: &'a [Value],
+    order: &mut Vec<String>,
+    components: &mut HashMap<String, &'a Value>,
+) {
+    for c in list {
+        if let Some(id) = c.get("id").and_then(|v| v.as_str()) {
+            if components.insert(id.to_string(), c).is_none() {
+                order.push(id.to_string());
+            }
+        }
+    }
+}
+
 /// 从 surface 累积消息提取语义摘要：上下文里替代协议 JSON（占位文本的升级版）。
 /// 模型看到摘要就知道卡片里有什么按钮、各 action 的语义、展示的数据——
 /// 收到「用户操作」回传时不再失忆，也不会复读占位句式。
@@ -292,15 +345,17 @@ pub fn summarize_surface(messages: &[Value]) -> String {
     let mut components: HashMap<String, &Value> = HashMap::new();
     let mut data_model: Option<Value> = None;
     for msg in messages {
-        if let Some(uc) = msg.get("updateComponents") {
+        if let Some(cs) = msg.get("createSurface") {
+            // v1.0 内联形态：createSurface 可携带 components/dataModel 一条消息建面
+            if let Some(list) = cs.get("components").and_then(|v| v.as_array()) {
+                collect_summary_components(list, &mut order, &mut components);
+            }
+            if let Some(dm) = cs.get("dataModel") {
+                data_model = Some(dm.clone());
+            }
+        } else if let Some(uc) = msg.get("updateComponents") {
             if let Some(list) = uc.get("components").and_then(|v| v.as_array()) {
-                for c in list {
-                    if let Some(id) = c.get("id").and_then(|v| v.as_str()) {
-                        if components.insert(id.to_string(), c).is_none() {
-                            order.push(id.to_string());
-                        }
-                    }
-                }
+                collect_summary_components(list, &mut order, &mut components);
             }
         } else if let Some(ud) = msg.get("updateDataModel") {
             let path = ud.get("path").and_then(|v| v.as_str());
@@ -317,11 +372,12 @@ pub fn summarize_surface(messages: &[Value]) -> String {
         }
     }
 
-    // 组件语义：标题/正文静态文本、按钮 label+action、表单 label
+    // 组件语义：标题/正文静态文本、按钮 label+action、表单 label、系统保留卡
     let mut headings: Vec<String> = Vec::new();
     let mut texts: Vec<String> = Vec::new();
     let mut buttons: Vec<String> = Vec::new();
     let mut fields: Vec<String> = Vec::new();
+    let mut has_memory_card = false;
     for id in &order {
         let c = components[id];
         match c.get("component").and_then(|v| v.as_str()) {
@@ -376,6 +432,7 @@ pub fn summarize_surface(messages: &[Value]) -> String {
                     }
                 }
             }
+            Some("MemoryHits") => has_memory_card = true,
             _ => {}
         }
     }
@@ -410,8 +467,35 @@ pub fn summarize_surface(messages: &[Value]) -> String {
         ));
     }
     if let Some(dm) = &data_model {
-        if !dm.is_null() {
+        if !dm.is_null() && !has_memory_card {
             parts.push(format!("数据：{}", truncate_chars(&dm.to_string(), 600)));
+        }
+    }
+    // 记忆来源卡：数据模型即命中清单本身，摘标题而不是转储原始 JSON
+    if has_memory_card {
+        let hits = data_model
+            .as_ref()
+            .and_then(|dm| dm.pointer("/hits"))
+            .and_then(|v| v.as_array());
+        let total = hits.map(|h| h.len()).unwrap_or(0);
+        let titles: Vec<String> = hits
+            .map(|h| {
+                h.iter()
+                    .filter_map(|it| it.get("title").and_then(|t| t.as_str()))
+                    .take(3)
+                    .map(|s| truncate_chars(s.trim(), 20))
+                    .filter(|s| !s.is_empty())
+                    .collect()
+            })
+            .unwrap_or_default();
+        if titles.is_empty() {
+            parts.push(format!("记忆来源卡（{} 条命中）", total));
+        } else {
+            parts.push(format!(
+                "记忆来源卡（{} 条命中）：「{}」",
+                total,
+                titles.join("」「")
+            ));
         }
     }
 
@@ -438,13 +522,13 @@ mod tests {
 
     fn sample_create() -> Vec<Value> {
         vec![
-            json!({"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
-            json!({"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[
+            json!({"version":"v1.0","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
+            json!({"version":"v1.0","updateComponents":{"surfaceId":"s1","components":[
                 {"id":"root","component":"Card","child":"col"},
                 {"id":"col","component":"Column","children":["t"]},
                 {"id":"t","component":"Text","text":{"path":"/title"}}
             ]}}),
-            json!({"version":"v0.9","updateDataModel":{"surfaceId":"s1","value":{"title":"hi"}}}),
+            json!({"version":"v1.0","updateDataModel":{"surfaceId":"s1","value":{"title":"hi"}}}),
         ]
     }
 
@@ -452,6 +536,41 @@ mod tests {
     fn accepts_valid_batch() {
         let mut surfaces = HashMap::new();
         assert!(validate_and_apply(&sample_create(), "s1", &mut surfaces).is_ok());
+    }
+
+    #[test]
+    fn accepts_inline_create_surface() {
+        // v1.0：createSurface 内联 components/dataModel 一条消息建面
+        let msgs = vec![json!({"version":"v1.0","createSurface":{
+            "surfaceId":"s1","catalogId":"basic",
+            "components":[
+                {"id":"root","component":"Card","child":"col"},
+                {"id":"col","component":"Column","children":["t"]},
+                {"id":"t","component":"Text","text":{"path":"/title"}}
+            ],
+            "dataModel":{"title":"hi"}
+        }})];
+        let mut surfaces = HashMap::new();
+        assert!(validate_and_apply(&msgs, "s1", &mut surfaces).is_ok());
+    }
+
+    #[test]
+    fn rejects_inline_dangling_ref() {
+        let msgs = vec![json!({"version":"v1.0","createSurface":{
+            "surfaceId":"s1",
+            "components":[{"id":"root","component":"Card","child":"ghost"}]
+        }})];
+        let mut surfaces = HashMap::new();
+        assert!(validate_and_apply(&msgs, "s1", &mut surfaces).is_err());
+    }
+
+    #[test]
+    fn rejects_inline_components_not_array() {
+        let msgs = vec![json!({"version":"v1.0","createSurface":{
+            "surfaceId":"s1","components":{"id":"root"}
+        }})];
+        let mut surfaces = HashMap::new();
+        assert!(validate_and_apply(&msgs, "s1", &mut surfaces).is_err());
     }
 
     #[test]
@@ -482,7 +601,7 @@ mod tests {
         let mut surfaces = HashMap::new();
         validate_and_apply(&sample_create(), "s1", &mut surfaces).unwrap();
         let update = vec![
-            json!({"version":"v0.9","updateDataModel":{"surfaceId":"s1","path":"/title","value":"bye"}}),
+            json!({"version":"v1.0","updateDataModel":{"surfaceId":"s1","path":"/title","value":"bye"}}),
         ];
         assert!(validate_and_apply(&update, "s1", &mut surfaces).is_ok());
     }
@@ -490,15 +609,15 @@ mod tests {
     #[test]
     fn summarize_extracts_button_action_and_data() {
         let msgs = vec![
-            json!({"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
-            json!({"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[
+            json!({"version":"v1.0","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
+            json!({"version":"v1.0","updateComponents":{"surfaceId":"s1","components":[
                 {"id":"root","component":"Card","child":"col"},
                 {"id":"col","component":"Column","children":["t","b","bt"]},
                 {"id":"t","component":"Text","text":{"path":"/title"},"variant":"h2"},
                 {"id":"b","component":"Button","child":"bt","action":{"event":{"name":"view_details","context":{}}}},
                 {"id":"bt","component":"Text","text":"查看详情"}
             ]}}),
-            json!({"version":"v0.9","updateDataModel":{"surfaceId":"s1","value":{"title":"今日使用统计"}}}),
+            json!({"version":"v1.0","updateDataModel":{"surfaceId":"s1","value":{"title":"今日使用统计"}}}),
         ];
         let s = summarize_surface(&msgs);
         assert!(s.contains("查看详情"), "按钮 label 缺失: {}", s);
@@ -509,8 +628,8 @@ mod tests {
     #[test]
     fn summarize_falls_back_when_no_semantics() {
         let msgs = vec![
-            json!({"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
-            json!({"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[
+            json!({"version":"v1.0","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
+            json!({"version":"v1.0","updateComponents":{"surfaceId":"s1","components":[
                 {"id":"root","component":"Card","child":"col"},
                 {"id":"col","component":"Column","children":[]}
             ]}}),
@@ -550,8 +669,8 @@ mod tests {
     #[test]
     fn summarize_invoke_button_shows_direct_execute() {
         let msgs = vec![
-            json!({"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
-            json!({"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[
+            json!({"version":"v1.0","createSurface":{"surfaceId":"s1","catalogId":"basic"}}),
+            json!({"version":"v1.0","updateComponents":{"surfaceId":"s1","components":[
                 {"id":"root","component":"Card","child":"col"},
                 {"id":"col","component":"Column","children":["b","bt"]},
                 {"id":"b","component":"Button","child":"bt","action":{"invoke":{"command":"open_local_html","args":{"path":"layout.html"}}}},
@@ -566,11 +685,45 @@ mod tests {
     #[test]
     fn summarize_applies_incremental_data_update() {
         let mut msgs = vec![
-            json!({"version":"v0.9","updateDataModel":{"surfaceId":"s1","value":{"title":"旧标题","count":1}}}),
+            json!({"version":"v1.0","updateDataModel":{"surfaceId":"s1","value":{"title":"旧标题","count":1}}}),
         ];
-        msgs.push(json!({"version":"v0.9","updateDataModel":{"surfaceId":"s1","path":"/count","value":2}}));
+        msgs.push(json!({"version":"v1.0","updateDataModel":{"surfaceId":"s1","path":"/count","value":2}}));
         let s = summarize_surface(&msgs);
         assert!(s.contains("旧标题"), "整体数据缺失: {}", s);
         assert!(s.contains("\"count\":2"), "path 增量未生效: {}", s);
+    }
+
+    #[test]
+    fn summarize_inline_create_surface() {
+        // v1.0 内联形态的摘要：组件与数据都要被重放到
+        let msgs = vec![json!({"version":"v1.0","createSurface":{
+            "surfaceId":"s1","catalogId":"basic",
+            "components":[
+                {"id":"root","component":"Card","child":"col"},
+                {"id":"col","component":"Column","children":["t"]},
+                {"id":"t","component":"Text","text":{"path":"/title"},"variant":"h2"}
+            ],
+            "dataModel":{"title":"内联标题"}
+        }})];
+        let s = summarize_surface(&msgs);
+        assert!(s.contains("内联标题"), "内联 dataModel 未进摘要: {}", s);
+    }
+
+    #[test]
+    fn summarize_memory_hits_card() {
+        // MemoryHits 卡：摘命中标题，不转储原始 hits JSON
+        let msgs = vec![json!({"version":"v1.0","createSurface":{
+            "surfaceId":"memory_hits_1","catalogId":"basic",
+            "components":[{"id":"root","component":"MemoryHits"}],
+            "dataModel":{"hits":[
+                {"id":1,"source":"browser","title":"Rust 异步编程指南","url":"https://example.com/a"},
+                {"id":2,"source":"note","title":"周报模板"}
+            ]}
+        }})];
+        let s = summarize_surface(&msgs);
+        assert!(s.contains("记忆来源卡"), "卡片语义缺失: {}", s);
+        assert!(s.contains("2 条命中"), "命中数缺失: {}", s);
+        assert!(s.contains("Rust 异步编程指南"), "命中标题缺失: {}", s);
+        assert!(!s.contains("数据："), "不应转储原始 JSON: {}", s);
     }
 }

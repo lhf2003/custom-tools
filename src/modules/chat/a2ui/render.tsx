@@ -8,6 +8,7 @@ import { LayoutComponent, LAYOUT_TYPES } from './components/layout';
 import { DisplayComponent, DISPLAY_TYPES } from './components/display';
 import { InputComponent, INPUT_TYPES } from './components/input';
 import { PluginPreview } from './components/pluginPreview';
+import { MemoryHits } from './components/memoryHits';
 
 export interface A2uiContextValue {
   surface: SurfaceState;
@@ -49,6 +50,7 @@ export function RenderComponent({ id }: { id: string }) {
   const def = surface.components[id];
   if (!def) return null;
   if (def.component === 'PluginPreview') return <PluginPreview />;
+  if (def.component === 'MemoryHits') return <MemoryHits />;
   if (LAYOUT_TYPES.has(def.component)) return <LayoutComponent def={def} />;
   if (DISPLAY_TYPES.has(def.component)) return <DisplayComponent def={def} />;
   if (INPUT_TYPES.has(def.component)) return <InputComponent def={def} />;

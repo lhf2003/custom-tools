@@ -620,19 +620,19 @@ fn render_ui_def() -> ToolDef {
         group: ToolGroup::Interface,
         core: true,
         external: false,
-        description: r##"把回答渲染成界面卡片展示给用户（A2UI v0.9 协议）。适用：数据统计/对比/清单、需要按钮确认或表单填写的场景；纯聊天、一句话问答不要用。界面配色由渲染层统一跟随应用深浅色主题自动适配，你无需也不要在内容里描述或指定颜色。
+        description: r##"把回答渲染成界面卡片展示给用户（A2UI v1.0 协议）。适用：数据统计/对比/清单、需要按钮确认或表单填写的场景；纯聊天、一句话问答不要用。界面配色由渲染层统一跟随应用深浅色主题自动适配，你无需也不要在内容里描述或指定颜色。
 
 messages 是消息数组，每条为四种之一：
-1. {"version":"v0.9","createSurface":{"surfaceId":"<surface_id>","catalogId":"basic","theme":{"primaryColor":"#6366F1","agentDisplayName":"贾维斯"}}} —— 首次创建该 surface 时必须包含
-2. {"version":"v0.9","updateComponents":{"surfaceId":"<surface_id>","components":[...]}} —— 组件扁平列表，用 id 互相引用；根组件 id 固定为 "root"
-3. {"version":"v0.9","updateDataModel":{"surfaceId":"<surface_id>","path":"/x","value":...}} —— 设置数据；path 省略则替换整个数据模型
-4. {"version":"v0.9","deleteSurface":{"surfaceId":"<surface_id>"}}
+1. {"version":"v1.0","createSurface":{"surfaceId":"<surface_id>","catalogId":"basic","components":[...],"dataModel":{...}}} —— 首次创建该 surface 时必须包含；components/dataModel 可内联（推荐，一条消息建完整面），也可省略改用下面的分步消息
+2. {"version":"v1.0","updateComponents":{"surfaceId":"<surface_id>","components":[...]}} —— 组件扁平列表，用 id 互相引用；根组件 id 固定为 "root"
+3. {"version":"v1.0","updateDataModel":{"surfaceId":"<surface_id>","path":"/x","value":...}} —— 设置数据；path 省略则替换整个数据模型
+4. {"version":"v1.0","deleteSurface":{"surfaceId":"<surface_id>"}}
 
 组件（共 18 种，属性名必须严格按下面写）：
 - 布局：Column/Row（children 为子组件 id 数组）、List（children 为 id 数组，或 {"path":"/数组","componentId":"模板id"} 按数据逐项渲染，模板内路径用相对路径如 "name"）、Card（child 为单个 id）、Tabs（tabs:[{"title":"...","child":"id"}]）、Modal（trigger 为按钮 id、content 为内容 id）、Divider
-- 展示：Text（{"text":"静态文本"} 或 {"text":{"path":"/数据/路径"}}，可加 variant: h1|h2|h3|h4|h5|body|caption）、Image（{"url":"..."}）、Icon（{"name":"..."}）、Video（{"url":"..."}）、AudioPlayer（{"url":"..."}）
+- 展示：Text（{"text":"静态文本"} 或 {"text":{"path":"/数据/路径"}}，可加 variant: h1|h2|h3|h4|h5|body|caption；text 支持 markdown 子集：**加粗**、*斜体*、`行内代码`、[链接](https://...)）、Image（{"url":"..."}，https 图片地址或本地图片绝对路径）、Icon（{"name":"..."}）、Video（{"url":"..."}）、AudioPlayer（{"url":"..."}）
 - 交互：Button（{"child":"文本组件id","action":{"event":{"name":"动作名","context":{"键":{"path":"/x"}}}}}，可加 variant: primary|borderless；点击时 context 引用的数据回传给你）
-- 特殊：PluginPreview 组件由系统在插件制作工具（layout_ui/generate_plugin_chat）成功后自动渲染，你无需也不能构造该组件；invoke 型按钮 action（{"invoke":{"command":"open_local_html","args":{...}}}）点击时直接执行命令、不回传给你，仅用于系统保留命令
+- 特殊：PluginPreview / MemoryHits 组件由系统在特定工具成功后自动渲染，你无需也不能构造；invoke 型按钮 action（{"invoke":{"command":"open_local_html","args":{...}}}）点击时直接执行命令、不回传给你，仅用于系统保留命令
 - 表单（value 用 {"path":"/x"} 双向绑定，用户填写后随按钮 action 回传）：TextField（{"label":"...","value":{"path":"/x"}}）、CheckBox、Slider（加 min/max）、ChoicePicker（加 options:[{"label","value"}]）、DateTimeInput（加 enableDate/enableTime）
 - 校验：输入组件和 Button 可加 "checks":[{"call":"required|regex|email","args":{"value":{"path":"/x"}},"message":"失败提示"}]，Button 校验不过会自动禁用
 
@@ -641,25 +641,26 @@ messages 是消息数组，每条为四种之一：
 - Slider 只用于让用户调数值；展示数据不要用 Slider
 - 数据放在 updateDataModel 里用 path 绑定，还是直接写死静态文本，二选一，不要混用
 
-示例（统计卡片：标题 + 两行「左名称右数值」+ 按钮）：
+示例（统计卡片：标题 + 两行「左名称右数值」+ 按钮，内联形态一条 createSurface 完成）：
 [
-  {"version":"v0.9","createSurface":{"surfaceId":"s1","catalogId":"basic"}},
-  {"version":"v0.9","updateComponents":{"surfaceId":"s1","components":[
-    {"id":"root","component":"Card","child":"col"},
-    {"id":"col","component":"Column","children":["t","list","dv","b"]},
-    {"id":"t","component":"Text","text":{"path":"/title"},"variant":"h2"},
-    {"id":"list","component":"List","children":["r1","r2"]},
-    {"id":"r1","component":"Row","justify":"spaceBetween","children":["n1","v1"]},
-    {"id":"n1","component":"Text","text":{"path":"/apps/0/name"},"variant":"body"},
-    {"id":"v1","component":"Text","text":{"path":"/apps/0/time"},"variant":"caption"},
-    {"id":"r2","component":"Row","justify":"spaceBetween","children":["n2","v2"]},
-    {"id":"n2","component":"Text","text":{"path":"/apps/1/name"},"variant":"body"},
-    {"id":"v2","component":"Text","text":{"path":"/apps/1/time"},"variant":"caption"},
-    {"id":"dv","component":"Divider"},
-    {"id":"b","component":"Button","child":"bt","action":{"event":{"name":"view_details","context":{}}}},
-    {"id":"bt","component":"Text","text":"查看详情"}
-  ]}},
-  {"version":"v0.9","updateDataModel":{"surfaceId":"s1","value":{"title":"今日使用统计","apps":[{"name":"VS Code","time":"3.2 小时"},{"name":"Chrome","time":"2.1 小时"}]}}}
+  {"version":"v1.0","createSurface":{"surfaceId":"s1","catalogId":"basic",
+    "components":[
+      {"id":"root","component":"Card","child":"col"},
+      {"id":"col","component":"Column","children":["t","list","dv","b"]},
+      {"id":"t","component":"Text","text":{"path":"/title"},"variant":"h2"},
+      {"id":"list","component":"List","children":["r1","r2"]},
+      {"id":"r1","component":"Row","justify":"spaceBetween","children":["n1","v1"]},
+      {"id":"n1","component":"Text","text":{"path":"/apps/0/name"},"variant":"body"},
+      {"id":"v1","component":"Text","text":{"path":"/apps/0/time"},"variant":"caption"},
+      {"id":"r2","component":"Row","justify":"spaceBetween","children":["n2","v2"]},
+      {"id":"n2","component":"Text","text":{"path":"/apps/1/name"},"variant":"body"},
+      {"id":"v2","component":"Text","text":{"path":"/apps/1/time"},"variant":"caption"},
+      {"id":"dv","component":"Divider"},
+      {"id":"b","component":"Button","child":"bt","action":{"event":{"name":"view_details","context":{}}}},
+      {"id":"bt","component":"Text","text":"查看详情"}
+    ],
+    "dataModel":{"title":"今日使用统计","apps":[{"name":"VS Code","time":"3.2 小时"},{"name":"Chrome","time":"2.1 小时"}]}
+  }}
 ]
 
 同一 surface 可多次调用做增量更新。校验失败会返回具体原因，修正后重试。"##.to_string(),
@@ -672,7 +673,7 @@ messages 是消息数组，每条为四种之一：
                 },
                 "messages": {
                     "type": "array",
-                    "description": "A2UI v0.9 消息数组（格式见工具描述）",
+                    "description": "A2UI v1.0 消息数组（格式见工具描述）",
                     "items": { "type": "object" }
                 }
             },
@@ -893,7 +894,7 @@ fn parse_memory_search_args(args: &Value) -> Result<(String, i64, Option<String>
 }
 
 /// 语义搜索本地记忆库：ensure_embedder 现场解析（装完环境无需重启）→ embed_query → store::search
-fn tool_memory_search(db_path: &Path, args: &Value) -> Result<String, String> {
+fn memory_search_hits(db_path: &Path, args: &Value) -> Result<(String, Vec<SearchHit>), String> {
     let (query, k, source) = parse_memory_search_args(args)?;
     let mut guard = fact_pipeline::ensure_embedder().ok_or_else(|| {
         "本地记忆检索暂不可用（模型环境未安装或 GPU 不满足）。不要重试本工具——\
@@ -912,12 +913,63 @@ fn tool_memory_search(db_path: &Path, args: &Value) -> Result<String, String> {
     let conn = open_db(db_path)?;
     let hits = store::search(&conn, &emb, k as usize, source.as_deref())
         .map_err(|e| format!("记忆检索失败: {e}"))?;
+    Ok((query, hits))
+}
+
+/// 零命中时给模型的引导文案（两个通道共用）
+fn memory_search_empty_text(query: &str) -> String {
+    format!(
+        "记忆库里没有找到与「{query}」相关的内容。可换个描述再试一次；仍无果就如实告诉他没找到。"
+    )
+}
+
+fn tool_memory_search(db_path: &Path, args: &Value) -> Result<String, String> {
+    let (query, hits) = memory_search_hits(db_path, args)?;
     if hits.is_empty() {
-        return Ok(format!(
-            "记忆库里没有找到与「{query}」相关的内容。可换个描述再试一次；仍无果就如实告诉他没找到。"
-        ));
+        return Ok(memory_search_empty_text(&query));
     }
     Ok(format_memory_hits(&hits))
+}
+
+/// memory_search（场景聊天通道）：返回（给模型的文本, 来源卡用结构化命中）。
+/// 结构化命中复用知识页的 DTO 组装（含剪贴板图片路径解析），
+/// 供后端直发 MemoryHits 卡——链接/图片确定性展示，不经模型转述。
+pub fn tool_memory_search_for_chat(
+    db_path: &Path,
+    args: &Value,
+) -> Result<(String, Vec<Value>), String> {
+    let (query, hits) = memory_search_hits(db_path, args)?;
+    if hits.is_empty() {
+        return Ok((memory_search_empty_text(&query), Vec::new()));
+    }
+    let text = format_memory_hits(&hits);
+    let conn = open_db(db_path)?;
+    let items: Vec<nervis_memory::store::MemoryItem> =
+        hits.iter().map(|h| h.item.clone()).collect();
+    let clip_paths = crate::commands::memory::resolve_clip_image_paths(&conn, &items)?;
+    let card_hits: Vec<Value> = hits
+        .into_iter()
+        .map(|h| {
+            serde_json::to_value(crate::commands::memory::item_to_dto(h.item, h.score, &clip_paths))
+                .unwrap_or(Value::Null)
+        })
+        .collect();
+    Ok((text, card_hits))
+}
+
+/// 记忆命中来源卡消息（A2UI v1.0 内联形态，一条 createSurface 建面）。
+/// MemoryHits 是系统保留组件：命中清单整体放 dataModel.hits，
+/// 前端 bespoke 组件渲染（链接走 memory_open、剪贴板图本地预览）。
+pub fn build_memory_hits_card(surface_id: &str, hits: Vec<Value>) -> Value {
+    json!([{
+        "version": "v1.0",
+        "createSurface": {
+            "surfaceId": surface_id,
+            "catalogId": "basic",
+            "components": [{ "id": "root", "component": "MemoryHits" }],
+            "dataModel": { "hits": hits }
+        }
+    }])
 }
 
 /// 命中条目 → 给模型的 JSON：None 字段跳过省 token；ref 仅笔记透出（fact:/clipboard- 前缀是噪声）

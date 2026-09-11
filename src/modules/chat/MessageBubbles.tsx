@@ -1,10 +1,26 @@
 import { memo, useRef, useState, type ComponentPropsWithoutRef } from 'react';
-import ReactMarkdown from 'react-markdown';
+import ReactMarkdown, { defaultUrlTransform } from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { Check, Copy, MousePointerClick } from 'lucide-react';
 import { parseActionMessage } from './a2ui/action';
+import { MdImage, MdLink } from './mdAtoms';
 import { UserRichBubble } from './RichMessageView';
 import type { ChatMessage } from './sessionUtils';
+
+/** 放行本地绝对路径（D:\… / UNC）进 img 渲染管线——默认 urlTransform 会把
+ *  盘符协议（d:）当未知协议清空，模型粘贴的本地图片路径因此渲不出来。
+ *  注意 hast 层会把反斜杠 percent-encode（D:\a\b → D:%5Ca%5Cb），先解码再判；
+ *  安全性由 MdImage 的 resolveA2uiUrl 兜底（只 convertFileSrc，不直接加载 file:） */
+export function urlTransformPassthroughLocal(url: string): string {
+  let decoded = url;
+  try {
+    decoded = decodeURIComponent(url);
+  } catch {
+    // 含裸 % 的路径解码失败就用原值判
+  }
+  if (/^[a-zA-Z]:[\\/]/.test(decoded) || decoded.startsWith('\\\\')) return decoded;
+  return defaultUrlTransform(url);
+}
 
 /** 把助手文本切成正文段与内心独白段（<aside>…</aside>）。
  *  未闭合的 <aside> 按「到本行末尾」处理——流式途中标记尚未到达时样式不断裂。
@@ -128,6 +144,7 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
 }
 
 /** 助手消息渲染：正文走 Markdown，独白段（心声）渲染为灰小斜体。
+ *  链接/图片走 mdAtoms（链接外部浏览器打开防 WebView 被导航走；图片本地路径可渲染）。
  *  memo：流式期间只有流式气泡的 text 变化，历史气泡跳过 ReactMarkdown 全量重 parse */
 export const AssistantContent = memo(function AssistantContent({ text }: { text: string }) {
   return (
@@ -141,7 +158,12 @@ export const AssistantContent = memo(function AssistantContent({ text }: { text:
             {p.text}
           </div>
         ) : (
-          <ReactMarkdown key={i} remarkPlugins={[remarkGfm]} components={{ pre: CodeBlock }}>
+          <ReactMarkdown
+            key={i}
+            remarkPlugins={[remarkGfm]}
+            urlTransform={urlTransformPassthroughLocal}
+            components={{ pre: CodeBlock, a: MdLink, img: MdImage }}
+          >
             {p.text}
           </ReactMarkdown>
         ),

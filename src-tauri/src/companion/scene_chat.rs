@@ -595,6 +595,41 @@ async fn run_scene_chat(
                             }
                             Err(e) => e,
                         }
+                    } else if call.name == "memory_search" {
+                        // 记忆搜索：结果回模型的同时后端直发来源卡（链接/图片确定性展示，
+                        // 不经模型转述——转述 URL 既烧 token 又会丢）。每次调用独立 surface
+                        // （时间戳后缀）：历史里每轮搜索各留各的卡，不被合并覆盖。
+                        let dp = db_path.clone();
+                        let args = call.arguments.clone();
+                        let searched = tauri::async_runtime::spawn_blocking(move || {
+                            tools::tool_memory_search_for_chat(&dp, &args)
+                        })
+                        .await;
+                        match searched {
+                            Ok(Ok((text, hits))) if !hits.is_empty() => {
+                                let surf_sid = format!(
+                                    "memory_hits_{}",
+                                    chrono::Local::now().timestamp_millis()
+                                );
+                                let card_text = emit_tool_card(
+                                    app_handle,
+                                    db_path,
+                                    surfaces,
+                                    session_id,
+                                    &surf_sid,
+                                    tools::build_memory_hits_card(&surf_sid, hits),
+                                )
+                                .await;
+                                format!(
+                                    "{}\n\n{}\n卡片已带命中条目的链接与图片（用户可直接点击查看），回答里引用内容即可，不要再罗列原始 URL。",
+                                    text, card_text
+                                )
+                            }
+                            // 零命中不发卡片；检索失败文案原样回模型自我纠正
+                            Ok(Ok((text, _))) => text,
+                            Ok(Err(e)) => e,
+                            Err(e) => format!("工具执行失败: {}", e),
+                        }
                     } else if call.name.contains("__") {
                         // 第三方 MCP server 工具（{server}__{tool} 前缀路由）；
                         // 内置工具名无 __，不会误入此分支
