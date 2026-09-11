@@ -439,6 +439,11 @@ async fn run_scene_chat(
                 );
                 messages.push(crate::llm::assistant_tool_message(&provider_type, &reply));
                 for call in &reply.tool_calls {
+                    // memory_search 首次调用要拉起 sidecar 加载模型（约十几秒），给个明确的等待预期
+                    if call.name == "memory_search" && !super::fact_pipeline::embedder_ready() {
+                        let _ = app_handle
+                            .emit("jarvis:status", "贾维斯在唤醒记忆库（首次约十几秒）…");
+                    }
                     let mut tool_result = if call.name == "render_ui" {
                         // 校验同步持锁（纯 CPU、无 await），emit/落库在锁外异步完成
                         let validated = match surfaces.lock() {

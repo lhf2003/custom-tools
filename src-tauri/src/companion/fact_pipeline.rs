@@ -32,28 +32,44 @@ pub(crate) enum Verdict {
     Noop,
 }
 
-/// 进程级懒加载 Embedder：remember/forget 低频, 首次用到才路径解析（sidecar 按需拉起）;
-/// sidecar/模型/GPU 缺失时返回 None → 调用方回落 bigram（隐身降级, 语义与一期一致）
-fn shared_embedder() -> Option<&'static Mutex<SidecarEmbedder>> {
-    static EMB: OnceLock<Option<Mutex<SidecarEmbedder>>> = OnceLock::new();
-    EMB.get_or_init(|| {
-        let e = SidecarEmbedder::resolve_default()
-            .map_err(|err| log::warn!("fact_pipeline SidecarEmbedder 初始化失败: {err:#}"))
-            .ok()?;
-        Some(Mutex::new(e))
-    })
-    .as_ref()
+/// 进程级懒加载 Embedder 容器：永远就位；None = 尚未成功解析。
+/// 失败不缓存（旧 OnceLock<Option<..>> 形态装完环境要重启才自愈）——下次调用自然重试
+fn shared_embedder() -> &'static Mutex<Option<SidecarEmbedder>> {
+    static EMB: OnceLock<Mutex<Option<SidecarEmbedder>>> = OnceLock::new();
+    EMB.get_or_init(|| Mutex::new(None))
+}
+
+/// 锁定并确保 embedder 可用：None 时现场 resolve_default（sidecar 按需拉起）；
+/// sidecar/模型/GPU 缺失时返回 None → 调用方回落降级（隐身降级, 语义与一期一致）
+pub(crate) fn ensure_embedder() -> Option<std::sync::MutexGuard<'static, Option<SidecarEmbedder>>> {
+    let mut guard = shared_embedder().lock().ok()?;
+    if guard.is_none() {
+        match SidecarEmbedder::resolve_default() {
+            Ok(e) => *guard = Some(e),
+            Err(err) => {
+                log::warn!("fact_pipeline SidecarEmbedder 初始化失败: {err:#}");
+                return None;
+            }
+        }
+    }
+    Some(guard)
+}
+
+/// embedder 是否已就绪（已解析成功）：供冷启动状态提示区分「首次拉起」与「已热」
+pub(crate) fn embedder_ready() -> bool {
+    shared_embedder().lock().map(|g| g.is_some()).unwrap_or(false)
 }
 
 /// 向量召回最相似的一条记忆事实：Some((fact_id, 当前文本, score))
 /// 索引文本以 memory_facts 表为准（防索引漂移）
 pub(crate) fn vector_recall(conn: &Connection, new_fact: &str) -> Option<(i64, String, f32)> {
-    let emb = shared_embedder()?
-        .lock()
-        .ok()?
+    let mut guard = ensure_embedder()?;
+    let emb = guard
+        .as_mut()?
         .embed_query(new_fact)
         .map_err(|e| log::warn!("fact_pipeline embed_query 失败: {e:#}"))
         .ok()?;
+    drop(guard);
     let hits = store::search(conn, &emb, 3, Some("memory_fact"))
         .map_err(|e| log::warn!("fact_pipeline 向量检索失败: {e:#}"))
         .ok()?;
@@ -138,9 +154,10 @@ fn block_on_llm<F: std::future::Future>(fut: F) -> Result<F::Output, String> {
 /// facts ↔ 向量索引差异对账：变更/新增才 embed，索引有而 facts 无的删行+向量。
 /// remember/forget 后调用；Embedder 不可用时静默跳过（下次可用时自愈）。返回 (重写, 删除)。
 pub(crate) fn sync_fact_index(conn: &mut Connection) -> (usize, usize) {
-    let Some(mx) = shared_embedder() else {
+    // Embedder 不可用时静默跳过（下次可用时自愈）；现场解析，失败不缓存
+    if ensure_embedder().is_none() {
         return (0, 0);
-    };
+    }
     let facts = db::list_memory_facts(conn, 100_000).unwrap_or_default();
     let live: std::collections::HashSet<String> =
         facts.iter().map(|f| format!("fact:{}", f.id)).collect();
@@ -185,10 +202,14 @@ pub(crate) fn sync_fact_index(conn: &mut Connection) -> (usize, usize) {
     if embed_texts.is_empty() {
         return (0, removed);
     }
-    let Ok(mut guard) = mx.lock() else {
+    let Ok(mut guard) = shared_embedder().lock() else {
         return (0, removed);
     };
-    let Ok(embs) = guard.embed_documents(&embed_texts) else {
+    // 上方 ensure_embedder 已成功解析；Some 一旦就位不会被重置，None 只可能是并发初始化的边界
+    let Some(embedder) = guard.as_mut() else {
+        return (0, removed);
+    };
+    let Ok(embs) = embedder.embed_documents(&embed_texts) else {
         return (0, removed);
     };
     drop(guard);

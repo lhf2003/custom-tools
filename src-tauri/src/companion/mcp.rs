@@ -214,8 +214,9 @@ mod tests {
             .iter()
             .filter_map(|t| t["name"].as_str())
             .collect();
-        assert_eq!(names.len(), 8, "对外工具应为 8 个: {:?}", names);
+        assert_eq!(names.len(), 9, "对外工具应为 9 个: {:?}", names);
         assert!(names.contains(&"get_memory_facts"));
+        assert!(names.contains(&"memory_search"));
         assert!(names.contains(&"write_note"));
         // 内在状态与危险工具绝不对外
         assert!(!names.contains(&"record_mood"));

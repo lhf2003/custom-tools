@@ -1,4 +1,4 @@
-//! Companion 工具的协议无关执行层：12 个数据工具的声明与实现。
+//! Companion 工具的协议无关执行层：数据工具的声明与实现。
 //!
 //! 同一份定义服务两个通道：
 //! - MCP 通道（mcp.rs）：Claude Code agent 经 stdio JSON-RPC 调用
@@ -8,6 +8,8 @@
 
 use std::path::Path;
 
+use nervis_memory::sidecar::MemoryEmbedder;
+use nervis_memory::store::{self, SearchHit};
 use rusqlite::Connection;
 use serde_json::{json, Value};
 
@@ -204,6 +206,38 @@ pub fn tool_definitions() -> Vec<ToolDef> {
             external: true,
             description: "获取关于用户的持久事实记忆（同事称呼、项目、偏好等）。写日报或给建议前应该参考，让内容更贴合用户本人。".to_string(),
             input_schema: json!({ "type": "object", "properties": {} }),
+        },
+        ToolDef {
+            name: "memory_search",
+            display_name: "记忆搜索",
+            group: ToolGroup::Perception,
+            core: true,
+            external: true,
+            description: "语义搜索本地记忆库（向量相似度匹配，不是关键词匹配）：覆盖他浏览过的网页、看过的视频字幕片段、写过的笔记、你记住的事实、索引过的剪贴板图片。\n\
+                适用：回忆类问题——「我之前看过/收藏/记过什么关于 X 的」「那篇文章/那个视频讲什么来着」；需要跨浏览历史、笔记、记忆做语义联想时。\n\
+                不适用：问关于他本人的精编事实用 get_memory_facts（全量、已整理好）；问备忘/待办用 list_memos（备忘不在本索引里）；精确找近期复制过的文本用 search_clipboard；查外界新信息用 web_search。\n\
+                用法：query 用自然语言描述要找的内容，越具体越好；k 控制返回条数（默认 5，最多 10）；source 可限定单一来源，不确定就别传，默认全库搜。\
+                首次调用可能要加载本地模型、等上十几秒——这是一次性开销，不要因慢而重试。\
+                结果带 score（余弦相似度，越高越相关；明显低于其他命中的条目可忽略）；命中带 url 的可在回答里给他可点链接（视频条目自带时间锚点）。"
+                .to_string(),
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "query": {
+                        "type": "string",
+                        "description": "自然语言描述要找的内容，越具体越好"
+                    },
+                    "k": {
+                        "type": "integer",
+                        "description": "返回条数，默认 5，最多 10"
+                    },
+                    "source": {
+                        "type": "string",
+                        "description": "限定单一来源：browser（网页）/ subtitle（视频字幕）/ note（笔记）/ memory_fact（记忆事实）/ clipboard（剪贴板图片）。不确定就别传，默认全部"
+                    }
+                },
+                "required": ["query"]
+            }),
         },
         ToolDef {
             name: "remember_fact",
@@ -660,6 +694,7 @@ pub fn execute_tool(
         "get_habit_patterns" => tool_habit_patterns(db_path),
         "list_memos" => tool_list_memos(db_path),
         "get_memory_facts" => tool_memory_facts(db_path),
+        "memory_search" => tool_memory_search(db_path, args),
         "remember_fact" => tool_remember_fact(db_path, args),
         "forget_fact" => tool_forget_fact(db_path, args),
         "write_note" => tool_write_note(notes_dir, args),
@@ -819,6 +854,113 @@ fn tool_memory_facts(db_path: &Path) -> Result<String, String> {
         })
         .collect();
     serde_json::to_string_pretty(&items).map_err(|e| e.to_string())
+}
+
+const MEMORY_SEARCH_DEFAULT_K: i64 = 5;
+const MEMORY_SEARCH_MAX_K: i64 = 10;
+/// 给模型的片段长度：比 UI 的 120 长——模型要综合作答；k 上限 10 时总量约 3.6KB，预算安全
+const MEMORY_SEARCH_SNIPPET_CHARS: usize = 240;
+/// 可过滤的来源枚举（memory_items.source 全集；备忘不在向量索引，走 list_memos）
+const MEMORY_SEARCH_SOURCES: [&str; 5] =
+    ["browser", "subtitle", "note", "memory_fact", "clipboard"];
+
+/// 解析/校验 memory_search 参数（纯函数，可单测）
+fn parse_memory_search_args(args: &Value) -> Result<(String, i64, Option<String>), String> {
+    let query = args
+        .get("query")
+        .and_then(|v| v.as_str())
+        .map(str::trim)
+        .filter(|q| !q.is_empty())
+        .ok_or_else(|| "缺少参数 query（自然语言描述要找的内容）".to_string())?
+        .to_string();
+    let k = args
+        .get("k")
+        .and_then(|v| v.as_i64())
+        .unwrap_or(MEMORY_SEARCH_DEFAULT_K)
+        .clamp(1, MEMORY_SEARCH_MAX_K);
+    // 非法 source 报错误列枚举值，模型自我纠正（同 remember_fact CATEGORIES 校验范式）
+    let source = match args.get("source").and_then(|v| v.as_str()) {
+        Some(s) if MEMORY_SEARCH_SOURCES.contains(&s) => Some(s.to_string()),
+        Some(s) => {
+            return Err(format!(
+                "未知 source「{s}」，可选值：{}；不确定就别传，默认全库搜",
+                MEMORY_SEARCH_SOURCES.join(" / ")
+            ));
+        }
+        None => None,
+    };
+    Ok((query, k, source))
+}
+
+/// 语义搜索本地记忆库：ensure_embedder 现场解析（装完环境无需重启）→ embed_query → store::search
+fn tool_memory_search(db_path: &Path, args: &Value) -> Result<String, String> {
+    let (query, k, source) = parse_memory_search_args(args)?;
+    let mut guard = fact_pipeline::ensure_embedder().ok_or_else(|| {
+        "本地记忆检索暂不可用（模型环境未安装或 GPU 不满足）。不要重试本工具——\
+         改用 get_memory_facts/search_clipboard 或直接凭已知回答；\
+         若他想启用，引导去 设置 → 记忆中心 → 本地模型环境 一键安装"
+            .to_string()
+    })?;
+    let Some(embedder) = guard.as_mut() else {
+        return Err("记忆检索失败：embedder 状态异常".to_string());
+    };
+    let emb = embedder
+        .embed_query(&query)
+        .map_err(|e| format!("记忆检索失败：{e}（本地模型进程异常，可稍后再试一次）"))?;
+    drop(guard);
+
+    let conn = open_db(db_path)?;
+    let hits = store::search(&conn, &emb, k as usize, source.as_deref())
+        .map_err(|e| format!("记忆检索失败: {e}"))?;
+    if hits.is_empty() {
+        return Ok(format!(
+            "记忆库里没有找到与「{query}」相关的内容。可换个描述再试一次；仍无果就如实告诉他没找到。"
+        ));
+    }
+    Ok(format_memory_hits(&hits))
+}
+
+/// 命中条目 → 给模型的 JSON：None 字段跳过省 token；ref 仅笔记透出（fact:/clipboard- 前缀是噪声）
+fn format_memory_hits(hits: &[SearchHit]) -> String {
+    let items: Vec<Value> = hits.iter().map(hit_to_json).collect();
+    serde_json::to_string_pretty(&items).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn hit_to_json(hit: &SearchHit) -> Value {
+    let it = &hit.item;
+    let mut obj = serde_json::Map::new();
+    obj.insert("source".into(), json!(it.source));
+    if let Some(title) = &it.title {
+        obj.insert("title".into(), json!(title));
+    }
+    if let Some(url) = &it.url {
+        obj.insert("url".into(), json!(url));
+    }
+    if let Some(domain) = &it.domain {
+        obj.insert("domain".into(), json!(domain));
+    }
+    obj.insert("modality".into(), json!(it.modality));
+    // f64 域修约：f32 的 0.84 转 f64 会带出 0.839999… 尾差
+    obj.insert(
+        "score".into(),
+        json!(((hit.score as f64) * 100.0).round() / 100.0),
+    );
+    let time = it.created_at.clone().unwrap_or_else(|| it.indexed_at.clone());
+    obj.insert("time".into(), json!(time));
+    let mut chars = it.content.chars();
+    let snippet: String = chars.by_ref().take(MEMORY_SEARCH_SNIPPET_CHARS).collect();
+    let snippet = if chars.next().is_some() {
+        format!("{snippet}…")
+    } else {
+        snippet
+    };
+    obj.insert("snippet".into(), json!(snippet));
+    if it.source == "note" {
+        if let Some(r) = &it.source_ref {
+            obj.insert("ref".into(), json!(r));
+        }
+    }
+    Value::Object(obj)
 }
 
 /// 通用模板双字词：记忆条目常见的句首/虚词前缀（「他希望贾维斯」「用户」「目前」等）。
@@ -1306,8 +1448,92 @@ fn tool_propose_manual_edit(db_path: &Path, args: &Value) -> Result<String, Stri
 
 #[cfg(test)]
 mod tests {
-    use super::char_bigram_jaccard;
+    use super::{
+        char_bigram_jaccard, format_memory_hits, parse_memory_search_args, MEMORY_SEARCH_SOURCES,
+    };
+    use nervis_memory::store::{MemoryItem, SearchHit};
+    use serde_json::{json, Value};
 
+    fn fake_hit(source: &str, source_ref: Option<&str>, content: &str, score: f32) -> SearchHit {
+        SearchHit {
+            item: MemoryItem {
+                id: 1,
+                source: source.to_string(),
+                source_ref: source_ref.map(str::to_string),
+                url: Some("https://a.com/x?t=12".to_string()),
+                domain: Some("a.com".to_string()),
+                title: Some("标题".to_string()),
+                chunk_index: 0,
+                content: content.to_string(),
+                content_hash: String::new(),
+                modality: "text".to_string(),
+                created_at: Some("2026-09-01 10:00".to_string()),
+                indexed_at: "2026-09-01 10:05".to_string(),
+                expires_at: None,
+            },
+            score,
+        }
+    }
+
+    #[test]
+    fn memory_search_format_omits_none_fields_and_noise_ref() {
+        let mut h = fake_hit("memory_fact", Some("fact:7"), "内容", 0.837);
+        h.item.title = None;
+        h.item.url = None;
+        h.item.domain = None;
+        let out = format_memory_hits(&[h]);
+        let v: Value = serde_json::from_str(&out).unwrap();
+        let obj = &v[0];
+        assert!(obj.get("title").is_none(), "None 字段应跳过");
+        assert!(obj.get("url").is_none());
+        assert!(obj.get("domain").is_none());
+        assert!(obj.get("ref").is_none(), "memory_fact 的 fact: 前缀不透出");
+        assert_eq!(obj["score"], json!(0.84));
+        assert_eq!(obj["time"], json!("2026-09-01 10:00"));
+    }
+
+    #[test]
+    fn memory_search_format_note_ref_and_snippet_truncation() {
+        let long: String = "字".repeat(300);
+        let h = fake_hit("note", Some("笔记/xx.md"), &long, 0.5);
+        let out = format_memory_hits(&[h]);
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v[0]["ref"], json!("笔记/xx.md"), "笔记透出 source_ref 作定位符");
+        let snippet = v[0]["snippet"].as_str().unwrap();
+        assert!(snippet.ends_with('…'));
+        assert_eq!(snippet.chars().count(), 241);
+    }
+
+    #[test]
+    fn memory_search_format_time_falls_back_to_indexed_at() {
+        let mut h = fake_hit("browser", None, "内容", 0.5);
+        h.item.created_at = None;
+        let out = format_memory_hits(&[h]);
+        let v: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(v[0]["time"], json!("2026-09-01 10:05"));
+    }
+
+    #[test]
+    fn memory_search_args_parse_and_clamp() {
+        let (q, k, s) = parse_memory_search_args(&json!({"query": " rust ", "k": 99})).unwrap();
+        assert_eq!((q.as_str(), k, s.as_deref()), ("rust", 10, None));
+        let (_, k, _) = parse_memory_search_args(&json!({"query": "x", "k": 0})).unwrap();
+        assert_eq!(k, 1);
+        let (_, _, s) =
+            parse_memory_search_args(&json!({"query": "x", "source": "note"})).unwrap();
+        assert_eq!(s.as_deref(), Some("note"));
+        assert!(MEMORY_SEARCH_SOURCES.contains(&"note"));
+    }
+
+    #[test]
+    fn memory_search_args_validation_errors() {
+        let err = parse_memory_search_args(&json!({})).unwrap_err();
+        assert!(err.contains("query"));
+        let err = parse_memory_search_args(&json!({"query": "  "})).unwrap_err();
+        assert!(err.contains("query"));
+        let err = parse_memory_search_args(&json!({"query": "x", "source": "bad"})).unwrap_err();
+        assert!(err.contains("browser"), "错误文案应列出可选枚举值");
+    }
     #[test]
     fn jaccard_hits_correction_same_topic() {
         // 纠正「安娜→安然」：公共双字词（守望/先锋/英雄/常用…）应命中
