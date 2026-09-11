@@ -1193,21 +1193,17 @@ fn remind_unknown_apps(
 }
 
 /// 把原始活动流水压缩成会话级摘要文本
-pub(crate) fn aggregate_activities(
-    activities: &[ActivityLog],
-    multi_day: bool,
-    text_cap: usize,
-    labels: &std::collections::HashMap<String, (String, String)>,
-) -> String {
-    struct Session {
-        process: String,
-        title: String,
-        start: i64,
-        end: i64,
-    }
+/// 聚合用会话：相邻同进程活动段合并后的一段连续使用
+struct AggSession {
+    process: String,
+    title: String,
+    start: i64,
+    end: i64,
+}
 
-    // 相邻同进程（间隔 < 3min）合并为会话
-    let mut sessions: Vec<Session> = Vec::new();
+/// 相邻同进程（间隔 < SESSION_MERGE_GAP_SECS）合并为会话
+fn merge_sessions(activities: &[ActivityLog]) -> Vec<AggSession> {
+    let mut sessions: Vec<AggSession> = Vec::new();
     for a in activities {
         let start = a.started_at;
         let end = a.ended_at.unwrap_or(a.started_at);
@@ -1220,7 +1216,7 @@ pub(crate) fn aggregate_activities(
                 last.title = a.window_title.clone();
             }
         } else {
-            sessions.push(Session {
+            sessions.push(AggSession {
                 process: a.process_name.clone(),
                 title: a.window_title.clone(),
                 start,
@@ -1228,28 +1224,26 @@ pub(crate) fn aggregate_activities(
             });
         }
     }
+    sessions
+}
 
-    // 进程总时长 Top 10
-    let mut totals: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
-    for s in &sessions {
-        *totals.entry(s.process.clone()).or_default() += (s.end - s.start).max(0);
-    }
-    let mut totals: Vec<(String, i64)> = totals.into_iter().collect();
-    totals.sort_by(|a, b| b.1.cmp(&a.1));
-
-    let mut text = String::from("【进程时长 Top】\n");
-    for (proc, secs) in totals.iter().take(10) {
-        text.push_str(&format!("- {} {:.1}h\n", proc_label(proc, labels), *secs as f64 / 3600.0));
-    }
-
-    // 时间线：短于 60s 的会话视为路过跳过；相邻同名（同进程+同标题）合并为一段，
+/// 会话序列 → 时间线文本（短于 60s 的会话视为路过跳过；相邻同名合并，超 cap 截断）。
+/// 直接追加到 text，cap 按追加后的 text 总长度判定。
+fn append_timeline(
+    text: &mut String,
+    sessions: &[AggSession],
+    multi_day: bool,
+    text_cap: usize,
+    labels: &std::collections::HashMap<String, (String, String)>,
+) {
+    // 短于 60s 的会话视为路过跳过；相邻同名（同进程+同标题）合并为一段，
     // 取首条开始、末条结束，避免同一页面反复被拆成多行
-    let mut timeline: Vec<Session> = Vec::new();
-    for s in &sessions {
+    let mut merged: Vec<AggSession> = Vec::new();
+    for s in sessions {
         if s.end - s.start < 60 {
             continue;
         }
-        let mergeable = timeline
+        let mergeable = merged
             .last()
             .map(|last| {
                 last.process == s.process
@@ -1257,11 +1251,11 @@ pub(crate) fn aggregate_activities(
                     && last.title.chars().take(40).eq(s.title.chars().take(40))
             });
         if mergeable == Some(true) {
-            if let Some(last) = timeline.last_mut() {
+            if let Some(last) = merged.last_mut() {
                 last.end = s.end;
             }
         } else {
-            timeline.push(Session {
+            merged.push(AggSession {
                 process: s.process.clone(),
                 title: s.title.clone(),
                 start: s.start,
@@ -1270,9 +1264,8 @@ pub(crate) fn aggregate_activities(
         }
     }
 
-    text.push_str("\n【时间线】\n");
     let mut current_day = String::new();
-    for s in &timeline {
+    for s in &merged {
         // 跨天查询按天分节，只有 HH:MM 时分不清是哪天
         if multi_day {
             let day = fmt_local(s.start, "%m-%d");
@@ -1294,6 +1287,31 @@ pub(crate) fn aggregate_activities(
             break;
         }
     }
+}
+
+pub(crate) fn aggregate_activities(
+    activities: &[ActivityLog],
+    multi_day: bool,
+    text_cap: usize,
+    labels: &std::collections::HashMap<String, (String, String)>,
+) -> String {
+    let sessions = merge_sessions(activities);
+
+    // 进程总时长 Top 10
+    let mut totals: std::collections::HashMap<String, i64> = std::collections::HashMap::new();
+    for s in &sessions {
+        *totals.entry(s.process.clone()).or_default() += (s.end - s.start).max(0);
+    }
+    let mut totals: Vec<(String, i64)> = totals.into_iter().collect();
+    totals.sort_by(|a, b| b.1.cmp(&a.1));
+
+    let mut text = String::from("【进程时长 Top】\n");
+    for (proc, secs) in totals.iter().take(10) {
+        text.push_str(&format!("- {} {:.1}h\n", proc_label(proc, labels), *secs as f64 / 3600.0));
+    }
+
+    text.push_str("\n【时间线】\n");
+    append_timeline(&mut text, &sessions, multi_day, text_cap, labels);
 
     text
 }
@@ -1345,6 +1363,8 @@ pub(crate) fn aggregate_day(conn: &Connection, day_label: &str) -> Result<String
 /// + 本地算的进程时长 Top（结构化统计，无截断风险）。
 /// 当天一条小结都没有（analyst 被禁用 / 全天分析失败 / 升级前的老数据）
 /// → 回退原全天聚合文本（截断行为与原路径一致）。
+/// 有小结但覆盖不到全天（日报 0 点跑时晚间窗口还没闭合）→ 缺口时段补原始时间线，
+/// 否则 Top 时长与小结对不上，LLM 会自己编解释（如把晚间游戏说成「后台挂着」）。
 pub(crate) fn day_material(conn: &Connection, date: &str) -> Result<String, String> {
     let (start, end) = day_bounds(date)?;
     let summaries = db::period_summaries_between(conn, start, end)
@@ -1352,6 +1372,8 @@ pub(crate) fn day_material(conn: &Connection, date: &str) -> Result<String, Stri
     if summaries.is_empty() {
         return aggregate_day(conn, date);
     }
+
+    let app_labels = crate::db::app_cache::app_label_map(conn).unwrap_or_default();
 
     let mut text = format!("【{} 活动摘要，共 {} 个时段】\n", date, summaries.len());
     for s in &summaries {
@@ -1364,9 +1386,17 @@ pub(crate) fn day_material(conn: &Connection, date: &str) -> Result<String, Stri
         ));
     }
 
+    let uncovered = db::activities_not_covered_by_summaries(conn, start, end)
+        .map_err(|e| format!("读取未覆盖活动失败: {}", e))?;
+    if !uncovered.is_empty() {
+        let gap_sessions = merge_sessions(&uncovered);
+        text.push_str("\n【时段小结未覆盖时段的原始时间线（与上面小结同等可信，不得忽视）】\n");
+        let gap_cap = text.len() + AGGREGATE_TEXT_CAP;
+        append_timeline(&mut text, &gap_sessions, false, gap_cap, &app_labels);
+    }
+
     let totals = db::process_totals_between(conn, start, end)
         .map_err(|e| format!("读取进程时长失败: {}", e))?;
-    let app_labels = crate::db::app_cache::app_label_map(conn).unwrap_or_default();
     text.push_str("\n【进程时长 Top】\n");
     for (proc, secs) in totals.iter().take(10) {
         text.push_str(&format!(
@@ -2518,6 +2548,59 @@ mod tests {
         assert!(
             !text.contains("昨天的小结"),
             "他日小结不应混入（走了回退或混入都算错）: {}",
+            text
+        );
+    }
+
+    #[test]
+    fn day_material_fills_uncovered_gap_with_timeline() {
+        let conn = material_setup();
+        let (today, start) = material_day(&conn);
+        // 小结只覆盖到 14:00（晚间窗口还没闭合——日报 0 点跑时的真实形态）
+        db::insert_period_summary(
+            &conn,
+            start + 9 * 3600,
+            start + 14 * 3600,
+            "上午下午都在写代码",
+            42,
+            start + 14 * 3600,
+        )
+        .unwrap();
+        // 19:00-21:00 的晚间活动未被任何小结窗口覆盖
+        let id = db::insert_activity(&conn, "WXQ.exe", "王者万象棋", start + 19 * 3600).unwrap();
+        db::close_activity(&conn, id, start + 21 * 3600).unwrap();
+
+        let text = day_material(&conn, &today).unwrap();
+        assert!(
+            text.contains("时段小结未覆盖时段的原始时间线"),
+            "缺口时段应补原始时间线: {}",
+            text
+        );
+        assert!(
+            text.contains("WXQ.exe「王者万象棋」"),
+            "晚间游戏应出现在补充时间线: {}",
+            text
+        );
+    }
+
+    #[test]
+    fn day_material_no_gap_section_when_fully_covered() {
+        let conn = material_setup();
+        let (today, start) = material_day(&conn);
+        // 小结覆盖全天活动（09:00-10:00 的活动在窗口内）
+        db::insert_period_summary(
+            &conn,
+            start + 8 * 3600,
+            start + 23 * 3600,
+            "全天小结",
+            42,
+            start + 23 * 3600,
+        )
+        .unwrap();
+        let text = day_material(&conn, &today).unwrap();
+        assert!(
+            !text.contains("未覆盖"),
+            "全覆盖时不应出现补充段: {}",
             text
         );
     }

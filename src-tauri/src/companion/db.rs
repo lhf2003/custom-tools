@@ -398,6 +398,36 @@ pub fn activities_between(
     rows.collect()
 }
 
+/// 未被任何时段小结窗口覆盖的活动段（按开始时间升序）。
+/// 日报/日记跑在晚间窗口闭合之前时，缺口时段靠它补原始素材，防 LLM 对着 Top 时长脑补。
+pub fn activities_not_covered_by_summaries(
+    conn: &Connection,
+    start: i64,
+    end: i64,
+) -> rusqlite::Result<Vec<ActivityLog>> {
+    let mut stmt = conn.prepare(
+        "SELECT a.id, a.process_name, a.window_title, a.started_at, a.ended_at, a.duration_secs
+         FROM activity_log a
+         WHERE a.started_at >= ?1 AND a.started_at < ?2
+           AND NOT EXISTS (
+               SELECT 1 FROM period_summaries p
+               WHERE a.started_at >= p.window_start AND a.started_at < p.window_end
+           )
+         ORDER BY a.started_at ASC",
+    )?;
+    let rows = stmt.query_map(params![start, end], |row| {
+        Ok(ActivityLog {
+            id: row.get(0)?,
+            process_name: row.get(1)?,
+            window_title: row.get(2)?,
+            started_at: row.get(3)?,
+            ended_at: row.get(4)?,
+            duration_secs: row.get(5)?,
+        })
+    })?;
+    rows.collect()
+}
+
 /// 今日各进程累计时长（秒），按时长降序
 pub fn process_totals_between(
     conn: &Connection,
@@ -1772,6 +1802,54 @@ mod tests {
         let list = period_summaries_between(&conn, 0, i64::MAX).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].summary, "新");
+    }
+
+    /// activity_log + period_summaries 双表（覆盖度查询测试用）
+    fn coverage_setup() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE activity_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                process_name TEXT NOT NULL,
+                window_title TEXT NOT NULL DEFAULT '',
+                started_at INTEGER NOT NULL,
+                ended_at INTEGER,
+                duration_secs INTEGER
+            );
+            CREATE TABLE period_summaries (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                window_start INTEGER NOT NULL,
+                window_end INTEGER NOT NULL,
+                summary TEXT NOT NULL,
+                activity_count INTEGER NOT NULL DEFAULT 0,
+                created_at INTEGER NOT NULL
+            )",
+        )
+        .unwrap();
+        conn
+    }
+
+    #[test]
+    fn uncovered_activities_exclude_summary_windows() {
+        let conn = coverage_setup();
+        insert_period_summary(&conn, 1000, 2000, "上午", 10, 2000).unwrap();
+        let covered = insert_activity(&conn, "Code.exe", "代码", 1500).unwrap();
+        close_activity(&conn, covered, 1600).unwrap();
+        let gap = insert_activity(&conn, "WXQ.exe", "王者万象棋", 3000).unwrap();
+        close_activity(&conn, gap, 3600).unwrap();
+
+        let list = activities_not_covered_by_summaries(&conn, 0, 5000).unwrap();
+        assert_eq!(list.len(), 1, "窗口内的段应被排除: {:?}", list);
+        assert_eq!(list[0].process_name, "WXQ.exe");
+    }
+
+    #[test]
+    fn uncovered_activities_keep_all_without_summaries() {
+        let conn = coverage_setup();
+        let id = insert_activity(&conn, "Code.exe", "代码", 1500).unwrap();
+        close_activity(&conn, id, 1600).unwrap();
+        let list = activities_not_covered_by_summaries(&conn, 0, 5000).unwrap();
+        assert_eq!(list.len(), 1, "无小结时全部段都算未覆盖");
     }
 
     #[test]
