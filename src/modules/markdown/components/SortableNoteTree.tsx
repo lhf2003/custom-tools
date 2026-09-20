@@ -6,6 +6,7 @@ import {
   PointerSensor,
   useSensor,
   useSensors,
+  useDroppable,
   DragOverlay,
   defaultDropAnimationSideEffects,
   type DragStartEvent,
@@ -59,6 +60,7 @@ function SortableTreeItem({
     transform,
     transition,
     isDragging,
+    isOver,
   } = useSortable({
     id: item.path,
     data: {
@@ -75,6 +77,8 @@ function SortableTreeItem({
 
   const isExpanded = expandedFolders.has(item.path);
   const isSelected = selectedId === item.path;
+  // 拖拽悬停反馈：文件夹成为投放目标时描边高亮（文件不标，避免与排序预览混淆）
+  const isDropTarget = isOver && item.is_folder && !isDragging;
 
   return (
     <div
@@ -89,18 +93,19 @@ function SortableTreeItem({
         className="group flex items-center gap-1 py-0.5 rounded text-sm transition-all duration-200"
         style={{
           paddingLeft: `${level * 12}px`,
-          backgroundColor: isSelected ? THEME.BG_HOVER : 'transparent',
+          backgroundColor: isSelected || isDropTarget ? THEME.BG_HOVER : 'transparent',
           color: isSelected ? THEME.TEXT_PRIMARY : THEME.TEXT_TERTIARY,
+          boxShadow: isDropTarget ? `inset 0 0 0 1.5px ${THEME.SELECTED}` : undefined,
         }}
         onContextMenu={(e) => onContextMenu(e, item)}
         onMouseEnter={(e) => {
-          if (!isSelected) {
+          if (!isSelected && !isDropTarget) {
             e.currentTarget.style.backgroundColor = THEME.BG_HOVER;
             e.currentTarget.style.color = THEME.TEXT_SECONDARY;
           }
         }}
         onMouseLeave={(e) => {
-          if (!isSelected) {
+          if (!isSelected && !isDropTarget) {
             e.currentTarget.style.backgroundColor = 'transparent';
             e.currentTarget.style.color = THEME.TEXT_TERTIARY;
           }
@@ -155,6 +160,40 @@ interface FlattenedItem {
   item: NoteItemData;
   level: number;
   parentPath: string;
+  /** 空目录展开时的占位投放行（不可拖、不参与排序/键盘导航） */
+  isPlaceholder?: boolean;
+}
+
+/** 空目录展开时的占位投放行：给拖拽一个明确的「放入此目录」目标 */
+function EmptyFolderDropZone({
+  id,
+  level,
+  folderPath,
+}: {
+  id: string;
+  level: number;
+  folderPath: string;
+}) {
+  const { setNodeRef, isOver } = useDroppable({
+    id,
+    data: { type: 'empty-folder', folderPath },
+  });
+
+  return (
+    <div
+      ref={setNodeRef}
+      className="flex items-center gap-1 py-0.5 rounded text-xs italic select-none transition-colors duration-150"
+      style={{
+        paddingLeft: `${level * 12 + 20}px`,
+        color: isOver ? THEME.TEXT_SECONDARY : THEME.TEXT_DISABLED,
+        backgroundColor: isOver ? THEME.BG_HOVER : 'transparent',
+        boxShadow: isOver ? `inset 0 0 0 1.5px ${THEME.SELECTED}` : undefined,
+      }}
+      aria-hidden="true"
+    >
+      空文件夹，拖到这里放入
+    </div>
+  );
 }
 
 interface SortableNoteTreeProps {
@@ -300,8 +339,20 @@ export function SortableNoteTree({
       });
 
       // Only include children if folder is expanded
-      if (item.is_folder && expandedFolders.has(item.path) && item.children) {
-        result.push(...flattenTree(item.children, level + 1, item.path));
+      if (item.is_folder && expandedFolders.has(item.path)) {
+        if (item.children && item.children.length > 0) {
+          result.push(...flattenTree(item.children, level + 1, item.path));
+        } else {
+          // 空目录展开时插入占位投放行：它的「内部」本无可命中目标，
+          // 没有此行，拖到目录下方只会命中下一个兄弟项（顶层排序或进错目录）
+          result.push({
+            id: `${item.path}/__empty__`,
+            item,
+            level: level + 1,
+            parentPath: item.path,
+            isPlaceholder: true,
+          });
+        }
       }
     }
 
@@ -309,22 +360,24 @@ export function SortableNoteTree({
   }, [expandedFolders]);
 
   const flattenedItems = useMemo(() => flattenTree(items), [flattenTree, items]);
-  const itemIds = useMemo(() => flattenedItems.map((i) => i.id), [flattenedItems]);
+  // 占位投放行不参与排序与键盘导航
+  const treeItems = useMemo(() => flattenedItems.filter((i) => !i.isPlaceholder), [flattenedItems]);
+  const itemIds = useMemo(() => treeItems.map((i) => i.id), [treeItems]);
 
   // Keep the roving focus target valid as the visible list changes
   useEffect(() => {
-    if (flattenedItems.length === 0) {
+    if (treeItems.length === 0) {
       setFocusPath(null);
       return;
     }
-    if (!focusPath || !flattenedItems.some((f) => f.id === focusPath)) {
+    if (!focusPath || !treeItems.some((f) => f.id === focusPath)) {
       const preferred =
-        selectedId && flattenedItems.some((f) => f.id === selectedId)
+        selectedId && treeItems.some((f) => f.id === selectedId)
           ? selectedId
-          : flattenedItems[0].id;
+          : treeItems[0].id;
       setFocusPath(preferred);
     }
-  }, [flattenedItems, focusPath, selectedId]);
+  }, [treeItems, focusPath, selectedId]);
 
   // WAI-ARIA treeview keyboard navigation
   const handleTreeKeyDown = useCallback(
@@ -333,12 +386,12 @@ export function SortableNoteTree({
       if (!target) return;
       const path = target.dataset.treePath;
       if (!path) return;
-      const index = flattenedItems.findIndex((f) => f.id === path);
+      const index = treeItems.findIndex((f) => f.id === path);
       if (index === -1) return;
-      const current = flattenedItems[index];
+      const current = treeItems[index];
 
       const moveFocus = (nextIndex: number) => {
-        const next = flattenedItems[nextIndex];
+        const next = treeItems[nextIndex];
         if (!next) return;
         setFocusPath(next.id);
         itemRefs.current.get(next.id)?.focus();
@@ -359,7 +412,7 @@ export function SortableNoteTree({
           break;
         case 'End':
           e.preventDefault();
-          moveFocus(flattenedItems.length - 1);
+          moveFocus(treeItems.length - 1);
           break;
         case 'ArrowRight':
           if (current.item.is_folder) {
@@ -382,7 +435,7 @@ export function SortableNoteTree({
           break;
       }
     },
-    [flattenedItems, expandedFolders, onToggle]
+    [treeItems, expandedFolders, onToggle]
   );
 
   // Build parent map for quick lookup
@@ -437,34 +490,55 @@ export function SortableNoteTree({
     })
   );
 
-  const handleDragStart = useCallback((event: DragStartEvent) => {
-    setActiveId(event.active.id as string);
+  // 悬停自动展开的计时器：必须随 over 变化清理，
+  // 否则拖拽「路过」折叠文件夹也会排队触发 toggle，展开/折叠抖动
+  const expandTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const expandTargetRef = useRef<string | null>(null);
+
+  const clearExpandTimer = useCallback(() => {
+    if (expandTimerRef.current) {
+      clearTimeout(expandTimerRef.current);
+      expandTimerRef.current = null;
+    }
+    expandTargetRef.current = null;
   }, []);
+
+  // 组件卸载时兜底清理
+  useEffect(() => clearExpandTimer, [clearExpandTimer]);
+
+  const handleDragStart = useCallback((event: DragStartEvent) => {
+    clearExpandTimer();
+    setActiveId(event.active.id as string);
+  }, [clearExpandTimer]);
 
   const handleDragOver = useCallback((event: DragOverEvent) => {
     const { active, over } = event;
 
-    if (!over) return;
-
+    const overId = over ? (over.id as string) : null;
     const activeId = active.id as string;
-    const overId = over.id as string;
+    const overItem = overId && overId !== activeId ? findItem(overId, items) : null;
 
-    if (activeId === overId) return;
-
-    // Check if dragging over a folder
-    const overItem = findItem(overId, items);
-    if (overItem?.is_folder && !expandedFolders.has(overId)) {
-      // Auto-expand folder after delay
-      setTimeout(() => {
-        onToggle(overId);
-      }, 500);
+    // 仅「持续悬停在同一个折叠文件夹上」才计时展开；目标一旦变化立即重置
+    if (overItem?.is_folder && !expandedFolders.has(overItem.path)) {
+      if (expandTargetRef.current !== overItem.path) {
+        clearExpandTimer();
+        expandTargetRef.current = overItem.path;
+        expandTimerRef.current = setTimeout(() => {
+          expandTimerRef.current = null;
+          expandTargetRef.current = null;
+          onToggle(overItem.path);
+        }, 500);
+      }
+    } else {
+      clearExpandTimer();
     }
-  }, [items, findItem, expandedFolders, onToggle]);
+  }, [items, findItem, expandedFolders, onToggle, clearExpandTimer]);
 
   const handleDragEnd = useCallback(async (event: DragEndEvent) => {
     const { active, over } = event;
 
     setActiveId(null);
+    clearExpandTimer();
 
     if (!over) return;
 
@@ -474,17 +548,39 @@ export function SortableNoteTree({
     if (activeId === overId) return;
 
     const activeItem = findItem(activeId, items);
-    const overItem = findItem(overId, items);
 
-    if (!activeItem || !overItem) return;
+    if (!activeItem) return;
 
     const activeParent = parentMap.get(activeId) || '';
+
+    // Case 0: 空目录的占位投放行 —— 直接归入该目录
+    const overData = over.data.current as { type?: string; folderPath?: string } | undefined;
+    if (overData?.type === 'empty-folder' && overData.folderPath) {
+      const folderPath = overData.folderPath;
+      // 已在该目录 / 拖进自己或自己的后代，均为无操作
+      if (folderPath === activeParent || folderPath === activeId || folderPath.startsWith(`${activeId}/`)) return;
+
+      try {
+        await onMove(activeId, folderPath);
+      } catch (err) {
+        console.error('Failed to move item:', err);
+      }
+      return;
+    }
+
+    const overItem = findItem(overId, items);
+
+    if (!overItem) return;
+
     const overParent = parentMap.get(overId) || '';
 
     // Case 1: Dropping on a folder - move into that folder
     if (overItem.is_folder) {
       // Don't allow dropping a folder into itself or its descendants
-      if (overId.startsWith(activeId)) return;
+      // （前缀必须带路径分隔符，否则「dir」会误拒「dir2」）
+      if (overId.startsWith(`${activeId}/`)) return;
+      // 已在该目录中：无操作（否则后端报同名冲突）
+      if (overId === activeParent) return;
 
       try {
         await onMove(activeId, overId);
@@ -520,7 +616,7 @@ export function SortableNoteTree({
         console.error('Failed to move item:', err);
       }
     }
-  }, [items, findItem, parentMap, getSiblings, expandedFolders, onMove, onReorder, onToggle]);
+  }, [items, findItem, parentMap, getSiblings, expandedFolders, onMove, onReorder, onToggle, clearExpandTimer]);
 
   const dropAnimation: DropAnimation = {
     sideEffects: defaultDropAnimationSideEffects({
@@ -544,21 +640,30 @@ export function SortableNoteTree({
     >
       <SortableContext items={itemIds} strategy={verticalListSortingStrategy}>
         <div className="space-y-0.5" role="tree" aria-label="笔记列表" onKeyDown={handleTreeKeyDown}>
-          {flattenedItems.map(({ item, level }) => (
-            <SortableTreeItem
-              key={item.path}
-              item={item}
-              selectedId={selectedId}
-              expandedFolders={expandedFolders}
-              onSelect={onSelect}
-              onToggle={onToggle}
-              level={level}
-              tabIndex={focusPath === item.path ? 0 : -1}
-              registerRef={registerRef}
-              onFocusItem={setFocusPath}
-              onContextMenu={handleItemContextMenu}
-            />
-          ))}
+          {flattenedItems.map((entry) =>
+            entry.isPlaceholder ? (
+              <EmptyFolderDropZone
+                key={entry.id}
+                id={entry.id}
+                level={entry.level}
+                folderPath={entry.parentPath}
+              />
+            ) : (
+              <SortableTreeItem
+                key={entry.item.path}
+                item={entry.item}
+                selectedId={selectedId}
+                expandedFolders={expandedFolders}
+                onSelect={onSelect}
+                onToggle={onToggle}
+                level={entry.level}
+                tabIndex={focusPath === entry.item.path ? 0 : -1}
+                registerRef={registerRef}
+                onFocusItem={setFocusPath}
+                onContextMenu={handleItemContextMenu}
+              />
+            )
+          )}
         </div>
       </SortableContext>
 
