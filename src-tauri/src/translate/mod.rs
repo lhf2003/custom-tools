@@ -1,4 +1,5 @@
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
@@ -66,6 +67,19 @@ pub enum PendingTranslate {
 
 #[derive(Default)]
 pub struct PendingTranslateToast(pub std::sync::Mutex<Option<PendingTranslate>>);
+
+/// 浮窗固定态（pin）：true 时失焦不隐藏、驻留屏幕。
+/// 前端 pin 按钮经 translate_toast_set_pinned 同步；lib.rs 失焦处理器读取。
+/// 默认 false（失焦即隐藏），窗口每次关闭由前端复位，不落盘。
+#[derive(Clone, Default)]
+pub struct TranslateToastPinned(pub Arc<AtomicBool>);
+
+/// 前端 pin 按钮切换固定态
+#[tauri::command]
+pub fn translate_toast_set_pinned(state: State<TranslateToastPinned>, pinned: bool) {
+    log::info!("translate_toast_set_pinned: {pinned}");
+    state.0.store(pinned, Ordering::Relaxed);
+}
 
 /// 翻译专用 system prompt：目标语言插值；硬约束让译文干净可复制
 fn build_prompt(target_lang: &str) -> String {
@@ -261,10 +275,13 @@ fn simulate_ctrl_c() {}
 
 /// 把浮窗移动到鼠标右下方（贴近选区），越界回收到鼠标左上方。
 /// 仅就绪回执（translate_toast_ready）调用——内容首帧就绪后才定位显示。
-fn move_toast_near_cursor(window: &tauri::WebviewWindow) {
-    // 固定窗口尺寸（与前端卡片匹配）
+/// content_height 为前端实测内容高度（CSS 像素，已按 MIN/MAX 夹取）：
+/// 缺省回退固定高 340；之后流式增长由前端自行 setSize 跟进。
+fn move_toast_near_cursor(window: &tauri::WebviewWindow, content_height: Option<f64>) {
+    // 固定宽度（与前端卡片匹配）；高度跟随内容
     const TOAST_WIDTH: f64 = 420.0;
-    const TOAST_HEIGHT: f64 = 340.0;
+    const DEFAULT_HEIGHT: f64 = 340.0;
+    const MIN_HEIGHT: f64 = 140.0;
     const OFFSET: f64 = 24.0; // 距鼠标的偏移（逻辑像素）
 
     let Some((cx, cy)) = crate::get_cursor_pos() else {
@@ -274,8 +291,13 @@ fn move_toast_near_cursor(window: &tauri::WebviewWindow) {
         return;
     };
     let scale = monitor.scale_factor();
+    // 高度上限 = 屏幕逻辑高 70%（超出后前端译文区内部滚动）；小屏兜底不低于 MIN
+    let max_h = (monitor.size().height as f64 / scale) * 0.7;
+    let logical_h = content_height
+        .unwrap_or(DEFAULT_HEIGHT)
+        .clamp(MIN_HEIGHT, max_h.max(MIN_HEIGHT));
     let win_w = (TOAST_WIDTH * scale) as i32;
-    let win_h = (TOAST_HEIGHT * scale) as i32;
+    let win_h = (logical_h * scale) as i32;
     let x = cx + (OFFSET * scale) as i32;
     let y = cy + (OFFSET * scale) as i32;
 
@@ -343,11 +365,16 @@ pub fn get_pending_translate_toast(
     state.0.lock().ok().and_then(|pending| pending.clone())
 }
 
-/// toast 前端渲染完成回执：内容首帧就绪后才定位到鼠标附近 + show + focus，消除透明空帧
+/// toast 前端渲染完成回执：内容首帧就绪后才定位到鼠标附近 + show + focus，消除透明空帧。
+/// content_height 为前端双 rAF 后实测的内容高度（CSS 像素），定位时按屏幕 70% 夹取。
 #[tauri::command]
-pub fn translate_toast_ready(app_handle: AppHandle, state: State<PendingTranslateToast>) {
+pub fn translate_toast_ready(
+    app_handle: AppHandle,
+    state: State<PendingTranslateToast>,
+    content_height: Option<f64>,
+) {
     if let Some(window) = app_handle.get_webview_window("translate-toast") {
-        move_toast_near_cursor(&window);
+        move_toast_near_cursor(&window, content_height);
         if let Err(e) = window.show() {
             log::warn!("显示 translate-toast 窗口失败: {}", e);
         } else {

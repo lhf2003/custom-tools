@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
-import { getCurrentWindow } from '@tauri-apps/api/window';
-import { Copy, Check, Languages, X, ChevronDown, ChevronUp } from 'lucide-react';
+import { getCurrentWindow, LogicalPosition, LogicalSize } from '@tauri-apps/api/window';
+import { Copy, Check, Languages, X, ChevronDown, ChevronUp, Pin, PinOff } from 'lucide-react';
 import { Tooltip } from '@/components/Tooltip';
 import { useAutoHideScrollbar } from '@/hooks/useAutoHideScrollbar';
 import { TargetLangMenu } from './TargetLangMenu';
+import { ResizeHandles } from './ResizeHandles';
 import { TARGET_LANG_KEY } from '../constants';
 import { useSpeechPlayback } from '../useSpeechPlayback';
 import { SpeakButton } from '../SpeakButton';
@@ -39,6 +40,11 @@ type ToastStatus = 'idle' | 'translating' | 'done' | 'error';
 /** 窗口从未获得焦点（后台触发被焦点锁拦截）时的兜底：60s 无事件自动隐藏 */
 const STALE_HIDE_MS = 60_000;
 
+/** 自适应高度下限（短译文不至于塌成一条，与 Rust 端 min_inner_size 对齐） */
+const MIN_HEIGHT = 140;
+/** 自适应高度上限 = 屏幕工作区比例（超出后译文区内部滚动） */
+const MAX_HEIGHT_RATIO = 0.7;
+
 export default function TranslateToast() {
   // 独立窗口共享 index.css：滚动条自动隐藏需在本窗口单独挂载
   useAutoHideScrollbar();
@@ -63,20 +69,42 @@ export default function TranslateToast() {
   // 就绪握手信号：start/hint 处理后递增，触发渲染完成回执（chunk/done/error 不触发——
   // 进行中的后续帧若发回执，窗口会被重新定位拽回鼠标处）
   const [showNonce, setShowNonce] = useState(0);
+  // 固定态（pin）：失焦不隐藏、驻留屏幕。关闭即复位——默认不固定
+  const [pinned, setPinned] = useState(false);
+  const pinnedRef = useRef(false);
   // 停播入口的 ref 中转：hideWindow（声明在前）依赖它，useSpeechPlayback（声明在后）填充它，
   // 解开「hideWindow → stop → hook → onPlaybackChange → resetStaleTimer → hideWindow」声明环
   const stopSpeechRef = useRef<() => void>(() => {});
+  // 自适应高度：各区块 ref（测量求和用）
+  const headerRef = useRef<HTMLDivElement>(null);
+  const sourceBlockRef = useRef<HTMLDivElement>(null);
+  const transScrollRef = useRef<HTMLDivElement>(null);
+  const actionsRef = useRef<HTMLDivElement>(null);
+  // 用户手动拖拽过尺寸后，本次显示期间停止自适应（下一次 start/hint 重置）
+  const userResizedRef = useRef(false);
+  const lastAppliedHRef = useRef(0);
+  const adjustRafRef = useRef<number | null>(null);
 
   const hideWindow = useCallback(() => {
     // 消失即停播（Esc/X/stale 全走这里）
     stopSpeechRef.current();
+    // 关闭即复位固定态：默认不固定，下次出现恢复失焦即隐藏
+    if (pinnedRef.current) {
+      pinnedRef.current = false;
+      setPinned(false);
+      invoke('translate_toast_set_pinned', { pinned: false }).catch((err: unknown) =>
+        console.error('Failed to reset translate toast pin:', err),
+      );
+    }
     getCurrentWindow()
       .hide()
       .catch((err: unknown) => console.error('Failed to hide translate toast:', err));
   }, []);
 
-  // 事件全空闲兜底：60s 无任何 translate 事件自动隐藏（防滞留）
+  // 事件全空闲兜底：60s 无任何 translate 事件自动隐藏（防滞留）；
+  // 固定态不武装——pin 的语义就是驻留
   const resetStaleTimer = useCallback(() => {
+    if (pinnedRef.current) return;
     if (staleTimerRef.current !== null) {
       window.clearTimeout(staleTimerRef.current);
     }
@@ -107,11 +135,96 @@ export default function TranslateToast() {
   // 同步给 ref：hideWindow/applyStart 等声明在前的回调经此调停播
   stopSpeechRef.current = stopSpeechPlayback;
 
+  /** 固定窗口开关：同步 Rust 失焦处理器；固定时撤掉 stale 兜底，取消固定时重新武装 */
+  const updatePinned = useCallback(
+    (v: boolean) => {
+      pinnedRef.current = v;
+      setPinned(v);
+      invoke('translate_toast_set_pinned', { pinned: v }).catch((err: unknown) =>
+        console.error('Failed to set translate toast pin:', err),
+      );
+      if (v) {
+        if (staleTimerRef.current !== null) {
+          window.clearTimeout(staleTimerRef.current);
+          staleTimerRef.current = null;
+        }
+      } else {
+        resetStaleTimer();
+      }
+    },
+    [resetStaleTimer],
+  );
+
+  const togglePinned = useCallback(() => {
+    updatePinned(!pinnedRef.current);
+  }, [updatePinned]);
+
+  /** 内容理想高度 = 各区块实际高度求和（译文区取其滚动内容全高）；按 MIN/工作区比例夹取 */
+  const measureIdealHeight = useCallback((): number | null => {
+    const header = headerRef.current;
+    const trans = transScrollRef.current;
+    const actions = actionsRef.current;
+    if (!header || !trans || !actions) return null; // idle 态窗口不展示，无需自适应
+    const sourceH = sourceBlockRef.current?.offsetHeight ?? 0;
+    // 2 = 根容器上下 border
+    const ideal = header.offsetHeight + sourceH + trans.scrollHeight + actions.offsetHeight + 2;
+    const maxH = Math.floor(window.screen.availHeight * MAX_HEIGHT_RATIO);
+    return Math.max(MIN_HEIGHT, Math.min(ideal, maxH));
+  }, []);
+
+  /** 应用目标高度（保持当前宽度）；增高后底部出屏则上移，避免操作行被顶出屏幕 */
+  const applyHeight = useCallback(async (target: number) => {
+    if (Math.abs(target - lastAppliedHRef.current) < 2) return;
+    lastAppliedHRef.current = target;
+    const win = getCurrentWindow();
+    try {
+      await win.setSize(new LogicalSize(window.innerWidth, target));
+      // availTop/availLeft 为非标准字段（Chromium 支持但 TS DOM 类型未收录），cast 后兜底 0
+      const availTop = (window.screen as Screen & { availTop?: number }).availTop ?? 0;
+      const availBottom = availTop + window.screen.availHeight;
+      const overflow = window.screenY + target - availBottom;
+      if (overflow > 0) {
+        const newY = Math.max(window.screenY - overflow, availTop);
+        await win.setPosition(new LogicalPosition(window.screenX, newY));
+      }
+    } catch (err) {
+      console.error('Failed to resize translate toast:', err);
+    }
+  }, []);
+
+  /** rAF 节流调度自适应：流式 chunk 高频合并到每帧至多一次 */
+  const scheduleAdjustHeight = useCallback(() => {
+    if (userResizedRef.current) return;
+    if (adjustRafRef.current !== null) return;
+    adjustRafRef.current = requestAnimationFrame(() => {
+      adjustRafRef.current = null;
+      const ideal = measureIdealHeight();
+      if (ideal !== null) void applyHeight(ideal);
+    });
+  }, [measureIdealHeight, applyHeight]);
+
+  // 内容/形态变化即重新适配（流式追加、原文展开收起、状态切换）
+  useEffect(() => {
+    scheduleAdjustHeight();
+  }, [translation, source, sourceExpanded, status, errorMsg, scheduleAdjustHeight]);
+
+  // 卸载清理自适应 rAF
+  useEffect(() => {
+    return () => {
+      if (adjustRafRef.current !== null) {
+        cancelAnimationFrame(adjustRafRef.current);
+      }
+    };
+  }, []);
+
   // start/hint 应用逻辑提取为稳定回调：事件监听与挂载补拉共用
   const applyStart = useCallback(
     (p: TranslateStartPayload) => {
       latestIdRef.current = Math.max(latestIdRef.current, p.id);
       stopSpeechRef.current(); // 新划词到达：旧内容播报停止（对齐发新消息停播语义）
+      // 新内容出现：恢复自适应（上次的手动拖拽尺寸随之作废，Rust 会按新高度重新定位）
+      userResizedRef.current = false;
+      lastAppliedHRef.current = 0;
       setSource(p.source);
       setTargetLang(p.target_lang);
       setTranslation('');
@@ -129,6 +242,8 @@ export default function TranslateToast() {
     (p: TranslateHintPayload) => {
       // 流式进行中不打扰（连按快捷键空选区时，提示让位当前翻译）
       if (statusRef.current === 'translating') return;
+      userResizedRef.current = false;
+      lastAppliedHRef.current = 0;
       setErrorMsg(p.message);
       updateStatus('error');
       window.setTimeout(hideWindow, 2000);
@@ -188,14 +303,19 @@ export default function TranslateToast() {
   }, [applyStart, applyHint, hideWindow, resetStaleTimer, updateStatus]);
 
   // 渲染完成回执（就绪握手）：双 rAF 确保内容已实际绘制，
-  // Rust 收到回执后才把窗口定位到鼠标附近并 show——先 show 会呈现透明空帧
+  // Rust 收到回执后才把窗口定位到鼠标附近并 show——先 show 会呈现透明空帧。
+  // 回执携带实测内容高度，Rust 据此一次定位到位（避免 340 固定高 → 内容高的二次跳变）
   useEffect(() => {
     if (showNonce === 0) return;
     let cancelled = false;
     const raf = requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         if (!cancelled) {
-          invoke('translate_toast_ready').catch((err: unknown) =>
+          const ideal = measureIdealHeight();
+          if (ideal !== null) {
+            lastAppliedHRef.current = ideal;
+          }
+          invoke('translate_toast_ready', { contentHeight: ideal }).catch((err: unknown) =>
             console.error('Failed to signal translate toast ready:', err),
           );
         }
@@ -205,7 +325,7 @@ export default function TranslateToast() {
       cancelled = true;
       cancelAnimationFrame(raf);
     };
-  }, [showNonce]);
+  }, [showNonce, measureIdealHeight]);
 
   // Esc 关闭
   useEffect(() => {
@@ -282,9 +402,10 @@ export default function TranslateToast() {
   // 结构对齐主窗口契约：body 承担主题背景（橘子海海面渐变），根容器即唯一
   // 内容层（panel-glass 玻璃面板，透明度跟随全局滑杆）——不再套第二层卡片
   return (
-    <div className="w-full h-full panel-glass-toast rounded-xl border border-app-border-subtle shadow-2xl overflow-hidden flex flex-col">
+    <div className="relative w-full h-full panel-glass-toast rounded-xl border border-app-border-subtle shadow-2xl overflow-hidden flex flex-col">
       {/* 标题栏（可拖动） */}
       <div
+        ref={headerRef}
         data-tauri-drag-region
         className="flex items-center gap-2 px-3 pt-2.5 pb-1.5 cursor-default"
       >
@@ -297,6 +418,18 @@ export default function TranslateToast() {
         {targetLang && status !== 'idle' && (
           <TargetLangMenu value={targetLang} onChange={handleTargetLangChange} />
         )}
+        <Tooltip content={pinned ? '取消固定' : '固定窗口（失焦不关闭）'} wrapperClassName="shrink-0">
+          <button
+            onClick={togglePinned}
+            className={`transition-colors cursor-pointer shrink-0 ${
+              pinned
+                ? 'text-app-brand-primary-light'
+                : 'text-app-text-tertiary hover:text-app-text-primary'
+            }`}
+          >
+            {pinned ? <PinOff size={14} /> : <Pin size={14} />}
+          </button>
+        </Tooltip>
         <Tooltip content="关闭（Esc）" wrapperClassName="shrink-0">
           <button
             onClick={hideWindow}
@@ -316,7 +449,7 @@ export default function TranslateToast() {
         <>
           {/* 原文（超 3 行截断，可出现展开按钮） */}
           {source && (
-            <div className="flex-shrink-0 px-3 pb-1.5">
+            <div ref={sourceBlockRef} className="flex-shrink-0 px-3 pb-1.5">
               <div className="relative">
                 <p
                   ref={sourceTextRef}
@@ -346,7 +479,7 @@ export default function TranslateToast() {
           )}
 
           {/* 译文 / 错误 */}
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 py-1">
+          <div ref={transScrollRef} className="flex-1 min-h-0 overflow-y-auto px-3 py-1">
             {status === 'error' ? (
               <p className="text-xs text-app-status-error leading-relaxed">{errorMsg}</p>
             ) : (
@@ -360,7 +493,7 @@ export default function TranslateToast() {
           </div>
 
           {/* 操作行 */}
-          <div className="flex-shrink-0 flex items-center justify-end gap-2 px-3 pb-2.5 pt-1">
+          <div ref={actionsRef} className="flex-shrink-0 flex items-center justify-end gap-2 px-3 pb-2.5 pt-1">
               <span className="mr-auto text-[10px] text-app-text-placeholder select-none">
                 {status === 'translating' ? '翻译中…' : 'Esc 关闭'}
               </span>
@@ -385,6 +518,13 @@ export default function TranslateToast() {
             </div>
         </>
       )}
+
+      {/* 边缘 resize 热区（无边框窗口无原生边框拖拽） */}
+      <ResizeHandles
+        onResizeStart={() => {
+          userResizedRef.current = true;
+        }}
+      />
     </div>
   );
 }

@@ -439,6 +439,8 @@ pub fn run() {
 
             // 预创建划词翻译浮窗（隐藏），降低触发时的弹出延迟。透明置顶无边框小窗，
             // 展示/定位逻辑在 translate 模块（get_cursor_pos + get_monitor_at_cursor）。
+            // resizable：无边框窗口无原生边框拖拽，尺寸调整走前端热区 + startResizeDragging；
+            // min 尺寸与前端自适应高度下限（140）对齐，防拖没。
             {
                 let translate_toast = tauri::WebviewWindowBuilder::new(
                     app,
@@ -452,14 +454,19 @@ pub fn run() {
                 .skip_taskbar(true)
                 .shadow(false)
                 .focused(false)
-                .resizable(false)
+                .resizable(true)
+                .min_inner_size(280.0, 140.0)
                 .visible(false)
                 .build();
 
-                if let Err(e) = translate_toast {
-                    log::warn!("Failed to pre-create translate toast window: {}", e);
-                }
                 app.manage(translate::PendingTranslateToast::default());
+                app.manage(translate::TranslateToastPinned::default());
+                // 失焦处理器在窗口创建成功后立即挂载（setup_window_handlers 运行时
+                // 此窗口尚不存在，绝不能按 label 提前挂——会静默挂空）
+                match translate_toast {
+                    Ok(toast) => setup_translate_toast_blur_handler(&toast, app.handle()),
+                    Err(e) => log::warn!("Failed to pre-create translate toast window: {}", e),
+                }
             }
 
             // 预创建全局语音输入浮窗（隐藏）:Ctrl+Alt+V 唤醒录音,范式同划词翻译浮窗
@@ -542,6 +549,7 @@ pub fn run() {
             translate::translate_text,
             translate::get_pending_translate_toast,
             translate::translate_toast_ready,
+            translate::translate_toast_set_pinned,
             commands::password::is_password_manager_unlocked,
             commands::password::unlock_password_manager,
             commands::password::lock_password_manager,
@@ -730,6 +738,64 @@ pub fn run() {
         });
 }
 
+/// 失焦左键防抖判定：仅「左键按住 且 光标仍落在本窗口外框内」才算拖拽抖动。
+/// resize/移动模态拖拽期间光标始终贴着被拖的边（窗口实时跟随），而真实点外部
+/// 失焦在鼠标按下瞬间即派发——左键必然按住、光标却在别的窗口上。单看按键态
+/// 会把一切点外部误判成拖拽，必须叠加光标位置判定。
+#[cfg(target_os = "windows")]
+fn is_drag_blur_jitter(window: &tauri::WebviewWindow) -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON};
+
+    if unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } >= 0 {
+        return false;
+    }
+    // 光标位置或窗口矩形不可得时按真实失焦放行，宁可误隐藏也不滞留
+    let Some((cx, cy)) = get_cursor_pos() else {
+        return false;
+    };
+    let (Ok(pos), Ok(size)) = (window.outer_position(), window.outer_size()) else {
+        return false;
+    };
+    // 余量覆盖边缘热区厚度（6px 边 / 12px 角，高缩放换算为物理像素）防边缘抖动
+    const MARGIN: i32 = 16;
+    let right = pos.x + size.width as i32;
+    let bottom = pos.y + size.height as i32;
+    cx >= pos.x - MARGIN && cx <= right + MARGIN && cy >= pos.y - MARGIN && cy <= bottom + MARGIN
+}
+
+/// 划词翻译浮窗失焦处理器：失焦即隐藏（点外部 = 看完译文走人）；pin 固定态时驻留不隐藏。
+/// 窗口无边框透明，不做 ignore_blur 处理——浮窗必须即时响应失焦，否则会滞留在屏幕上。
+/// 注意：必须在浮窗创建完成后调用。浮窗在 setup 内预创建，若按 label 在更早的
+/// 时机查找挂载会拿到 None 静默挂空——浮窗永远不响应失焦，pin 检查也随之失效。
+fn setup_translate_toast_blur_handler(toast: &tauri::WebviewWindow, app_handle: &tauri::AppHandle) {
+    let toast_inner = toast.clone();
+    let toast_handle = app_handle.clone();
+    toast.on_window_event(move |event| {
+        if let tauri::WindowEvent::Focused(focused) = event {
+            if !focused {
+                // pin 固定：失焦不隐藏（驻留对照阅读），关闭时由前端复位
+                let pinned = toast_handle
+                    .try_state::<translate::TranslateToastPinned>()
+                    .map(|s| s.0.load(Ordering::Relaxed))
+                    .unwrap_or(false);
+                log::info!("translate-toast blur: pinned={pinned}");
+                if pinned {
+                    return;
+                }
+
+                // 边缘 resize 拖拽期间 OS 会产生焦点抖动：仅光标仍在本窗口外框内
+                // 才算抖动；点外部时左键虽按住但光标在别处，必须放行隐藏
+                #[cfg(windows)]
+                if is_drag_blur_jitter(&toast_inner) {
+                    return;
+                }
+
+                let _ = toast_inner.hide();
+            }
+        }
+    });
+}
+
 fn setup_window_handlers(app_handle: &tauri::AppHandle) {
     let window = app_handle.get_webview_window("main").unwrap();
 
@@ -752,14 +818,11 @@ fn setup_window_handlers(app_handle: &tauri::AppHandle) {
                     return;
                 }
 
-                // 拖拽窗口期间（左键按住）OS 会产生焦点抖动，这不是真实失焦。
-                // 按住左键时用户不可能在点别的窗口，直接跳过，避免窗口被拖没。
+                // 拖拽窗口期间 OS 会产生焦点抖动：仅光标仍在本窗口外框内才算抖动；
+                // 点外部时左键虽按住但光标在别处，必须放行，否则窗口永远点不掉
                 #[cfg(windows)]
-                {
-                    use windows::Win32::UI::Input::KeyboardAndMouse::{
-                        GetAsyncKeyState, VK_LBUTTON,
-                    };
-                    if unsafe { GetAsyncKeyState(VK_LBUTTON.0 as i32) } < 0 {
+                if let Some(win) = app_handle_clone.get_webview_window("main") {
+                    if is_drag_blur_jitter(&win) {
                         return;
                     }
                 }
@@ -783,18 +846,9 @@ fn setup_window_handlers(app_handle: &tauri::AppHandle) {
     // Store the ignore_blur flag in app state so toggle_main_window can access it
     app_handle.manage(WindowFocusState { ignore_blur, blur_hold });
 
-    // 划词翻译浮窗：失焦即隐藏（点外部 = 看完译文走人）。窗口无边框透明，
-    // 不做 ignore_blur 处理——浮窗必须即时响应失焦，否则会滞留在屏幕上。
-    if let Some(toast) = app_handle.get_webview_window("translate-toast") {
-        let toast_inner = toast.clone();
-        toast.on_window_event(move |event| {
-            if let tauri::WindowEvent::Focused(focused) = event {
-                if !focused {
-                    let _ = toast_inner.hide();
-                }
-            }
-        });
-    }
+    // 划词翻译浮窗的失焦处理器不在这里挂——此函数运行时浮窗尚未预创建，
+    // 按 label 查找必得 None。挂载点在浮窗预创建成功后（见 setup 内
+    // setup_translate_toast_blur_handler 调用处）。
 }
 
 // State to track window focus behavior
