@@ -6,8 +6,8 @@
   "build": {
     "frontendDist": "../dist",
     "devUrl": "http://localhost:1420",
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build"
+    "beforeDevCommand": "npm run monitor:prepare && npm run dev",
+    "beforeBuildCommand": "npm run monitor:prepare && npm run build"
   },
   "app": {
     "windows": [
@@ -46,6 +46,8 @@
     "targets": ["msi", "nsis"],
     "resources": {
       "resources/uv.exe": "uv.exe",
+      "resources/monitor/": "monitor/",
+      "resources/presentmon/": "presentmon/",
       "../sidecar/wemm/server.py": "sidecar/wemm/server.py",
       "../sidecar/wemm/pyproject.toml": "sidecar/wemm/pyproject.toml",
       "../sidecar/wemm/download_model.py": "sidecar/wemm/download_model.py"

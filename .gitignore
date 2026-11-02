@@ -60,6 +60,12 @@ spikes/*/cache/
 # 打包资源二进制（52MB uv.exe，发版前从本机拷贝/CI 下载）
 src-tauri/resources/uv.exe
 
+# 系统监控依赖由 scripts/setup-*.ps1 固定版本构建/校验后生成
+src-tauri/resources/monitor/
+src-tauri/resources/presentmon/
+sidecar/monitor/bin/
+sidecar/monitor/obj/
+
 # sidecar 本地 wheel 缓存（pip 提取的 3.4GB torch wheel，安装辅助）
 sidecar/wemm/wheels/
 

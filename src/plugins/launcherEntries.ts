@@ -1,5 +1,6 @@
 import type { ComponentType } from 'react';
 import type { LucideIcon } from 'lucide-react';
+import { Activity } from 'lucide-react';
 import type { ViewMode } from '@/types';
 import { SHELL_ENTRIES, listEnabledPlugins, listPlugins, type ShellEntry } from './registry';
 
@@ -17,6 +18,12 @@ export interface LauncherEntry {
   description?: string;
   order?: number;
 }
+
+const NATIVE_ENTRIES: LauncherEntry[] = [{
+  id: 'system-monitor', name: '系统监控', icon: Activity,
+  aliases: ['monitor', 'cpu', 'gpu', 'fps', 'xitongjiankong', '性能', '硬件', '监控'],
+  description: '查看硬件实时状态和游戏帧率，支持桌面悬浮', order: 85,
+}];
 
 function entryOf(plugin: { id: string; name: string; icon: LucideIcon | ComponentType<{ className?: string; size?: number | string }>; aliases: string[]; description?: string; order?: number }): LauncherEntry {
   return {
@@ -46,12 +53,12 @@ function byOrder(a: { order?: number }, b: { order?: number }): number {
 
 /** 全部内置入口：启用插件 + 壳，按 order 排序（缺的排最后）；禁用的内置插件不出现 */
 export function listLauncherEntries(): LauncherEntry[] {
-  return [...listEnabledPlugins().map(entryOf), ...SHELL_ENTRIES.map(shellEntryOf)].sort(byOrder);
+  return [...listEnabledPlugins().map(entryOf), ...SHELL_ENTRIES.map(shellEntryOf), ...NATIVE_ENTRIES].sort(byOrder);
 }
 
 /** 内置视图 id 集合（含壳视图） */
 export function isLauncherEntryId(id: string): boolean {
-  return [...listPlugins().map((p) => p.id), ...SHELL_ENTRIES.map((s) => s.id)].includes(id);
+  return [...listPlugins().map((p) => p.id), ...SHELL_ENTRIES.map((s) => s.id), ...NATIVE_ENTRIES.map((s) => s.id)].includes(id);
 }
 
 export function getLauncherEntry(id: string): LauncherEntry | undefined {

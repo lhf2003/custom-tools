@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "system-monitor",
+  "description": "独立系统监控窗的事件与拖动权限",
+  "windows": ["system-monitor"],
+  "permissions": ["core:default", "core:event:default", "core:window:allow-start-dragging", "core:window:allow-set-position"]
+}

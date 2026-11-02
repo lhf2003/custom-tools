@@ -1,6 +1,7 @@
 import { Search, User, PenLine, Settings } from 'lucide-react';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { invoke } from '@tauri-apps/api/core';
 import { parse as parseJsonc, type ParseError } from 'jsonc-parser';
 import { useAppStore } from '@/stores/appStore';
 import { useToastStore } from '@/stores/toastStore';
@@ -463,6 +464,17 @@ export function LauncherView() {
     };
 
     if (item.isBuiltIn && isBuiltInEntryId(item.toolId)) {
+      if (item.toolId === 'system-monitor') {
+        try {
+          await invoke('show_system_monitor');
+          promoteToRecent();
+          void recordAppUsage(item.path, item.name).catch(console.error);
+          await invoke('hide_window');
+        } catch (error) {
+          addToast({ type: 'error', title: '系统监控打开失败', message: String(error) });
+        }
+        return;
+      }
       // For built-in tools, switch view and record usage
       promoteToRecent();
       setActiveView(entryIdToViewMode(item.toolId));

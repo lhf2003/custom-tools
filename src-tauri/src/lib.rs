@@ -80,6 +80,7 @@ pub mod search;
 pub mod settings;
 pub mod translate;
 pub mod voice;
+pub mod system_monitor;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -498,6 +499,7 @@ pub fn run() {
             // Moss 语音播报:当前播报句柄(音频流按次开关,跟随系统默认设备)
             app.manage(moss::tts::TtsState::new());
 
+            system_monitor::init(app.handle());
             log::info!("Application setup completed");
             Ok(())
         })
@@ -509,6 +511,15 @@ pub fn run() {
             commands::window::toggle_window,
             commands::window::resize_window,
             commands::window::set_blur_hold,
+            system_monitor::window::show_system_monitor,
+            system_monitor::window::hide_system_monitor,
+            system_monitor::window::system_monitor_ready,
+            system_monitor::window::get_system_monitor_window_state,
+            system_monitor::window::set_system_monitor_window,
+            system_monitor::runtime::get_system_monitor_snapshot,
+            system_monitor::runtime::retry_system_monitor,
+            system_monitor::runtime::start_system_monitor_fps,
+            system_monitor::runtime::stop_system_monitor_fps,
             commands::clipboard::get_clipboard_history,
             commands::clipboard::get_app_icon,
             commands::clipboard::get_site_favicon,
@@ -732,6 +743,7 @@ pub fn run() {
         .run(|app_handle, event| {
             // 退出时整树清理搜索 daemon 与 stdio MCP server（cmd→npx→node，不杀会留孤儿进程）
             if matches!(event, tauri::RunEvent::Exit) {
+                system_monitor::shutdown(app_handle);
                 companion::websearch::shutdown_daemon(app_handle);
                 companion::mcp_stdio::shutdown_all();
             }

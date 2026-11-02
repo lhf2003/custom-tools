@@ -9,6 +9,7 @@
     "lint": "eslint .",
     "preview": "vite preview",
     "tauri": "tauri",
+    "monitor:prepare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/prepare-system-monitor.ps1",
     "tauri:dev": "tauri dev",
     "tauri:build": "tauri build"
   },
