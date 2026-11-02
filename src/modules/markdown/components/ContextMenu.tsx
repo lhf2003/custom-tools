@@ -1,4 +1,5 @@
-import { useEffect, useRef } from 'react';
+import { runNativePopupAction } from '@/utils/nativePopup';
+import { NativePopup } from '@/components/NativePopup';
 
 export interface MenuItem {
   id: string;
@@ -16,98 +17,22 @@ interface ContextMenuProps {
 }
 
 export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
-  const menuRef = useRef<HTMLDivElement>(null);
-
-  // Handle click outside to close
-  useEffect(() => {
-    const handleClickOutside = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
-        onClose();
-      }
-    };
-
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        // preventDefault 标记已消费：壳的 Escape（返回启动器/隐藏窗口）不再响应本次按键
-        e.preventDefault();
-        onClose();
-      }
-    };
-
-    // Delay to avoid immediate close on right-click
-    const timer = setTimeout(() => {
-      document.addEventListener('click', handleClickOutside);
-      document.addEventListener('contextmenu', handleClickOutside);
-    }, 100);
-
-    document.addEventListener('keydown', handleEscape);
-
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener('click', handleClickOutside);
-      document.removeEventListener('contextmenu', handleClickOutside);
-      document.removeEventListener('keydown', handleEscape);
-    };
-  }, [onClose]);
-
-  // Calculate menu position to stay within viewport
-  const getMenuStyle = (): React.CSSProperties => {
-    if (!menuRef.current) {
-      return {
-        position: 'fixed',
-        left: position.x,
-        top: position.y,
-        zIndex: 1000,
-      };
-    }
-
-    const menuRect = menuRef.current.getBoundingClientRect();
-    const viewportWidth = window.innerWidth;
-    const viewportHeight = window.innerHeight;
-
-    let x = position.x;
-    let y = position.y;
-
-    // Adjust if menu goes beyond right edge
-    if (x + menuRect.width > viewportWidth) {
-      x = viewportWidth - menuRect.width - 8;
-    }
-
-    // Adjust if menu goes beyond bottom edge
-    if (y + menuRect.height > viewportHeight) {
-      y = viewportHeight - menuRect.height - 8;
-    }
-
-    return {
-      position: 'fixed',
-      left: Math.max(8, x),
-      top: Math.max(8, y),
-      zIndex: 1000,
-    };
-  };
-
   const handleItemClick = (item: MenuItem) => {
     item.onClick();
     onClose();
   };
 
   return (
-    <div
-      ref={menuRef}
-      className="min-w-[160px] bg-app-bg-primary/80 border border-app-border rounded-xl shadow-lg p-1.5 animate-in fade-in duration-150"
-      style={{
-        ...getMenuStyle(),
-        WebkitBackdropFilter: 'blur(20px)',
-        backdropFilter: 'blur(20px)',
-      }}
-    >
+    <NativePopup point={position} width={200} onClose={onClose}>
+      <div className="p-1.5" role="menu">
       {items.map((item, index) => (
         <div key={item.id}>
           {item.separator && index > 0 && (
             <div className="my-1.5 border-t border-app-border-subtle" />
           )}
           <button
-            onClick={() => handleItemClick(item)}
+            role="menuitem"
+            onClick={(e) => { void runNativePopupAction(e.currentTarget, () => handleItemClick(item)); }}
             className={`w-full px-3 py-2 flex items-center gap-2.5 rounded-lg text-sm transition-colors duration-150 ease-out ${
               item.danger
                 ? 'text-app-status-error hover:bg-app-status-error/10'
@@ -119,6 +44,7 @@ export function ContextMenu({ items, position, onClose }: ContextMenuProps) {
           </button>
         </div>
       ))}
-    </div>
+      </div>
+    </NativePopup>
   );
 }

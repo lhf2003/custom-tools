@@ -1,7 +1,7 @@
 use rusqlite::{Connection, Result};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use tauri::{AppHandle, Manager};
+use tauri::AppHandle;
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 /// 快捷键配置项
@@ -614,15 +614,7 @@ fn handle_shortcut_action(app_handle: &AppHandle, action_id: &str) {
         action if action.starts_with("plugin.") => {
             let plugin_id = action.trim_start_matches("plugin.").to_string();
 
-            // 捕获前台窗口以支持自动粘贴
-            #[cfg(windows)]
-            crate::capture_prev_window_hwnd(app_handle);
-
-            if let Some(window) = app_handle.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-            crate::emit_window_shown(app_handle);
+            crate::show_main_window(app_handle);
             let _ = app_handle.emit("shortcut:open_module", plugin_id);
         }
         // 划词翻译：捕获选区 → 弹浮窗 → 流式翻译（不碰主窗口，前台焦点留在原应用）
@@ -635,15 +627,7 @@ fn handle_shortcut_action(app_handle: &AppHandle, action_id: &str) {
         }
         "open_clipboard" | "open_notes" | "open_passwords" | "open_settings"
         | "open_everything" | "open_memo" => {
-            // 捕获前台窗口以支持自动粘贴
-            #[cfg(windows)]
-            crate::capture_prev_window_hwnd(app_handle);
-
-            if let Some(window) = app_handle.get_webview_window("main") {
-                let _ = window.show();
-                let _ = window.set_focus();
-            }
-            crate::emit_window_shown(app_handle);
+            crate::show_main_window(app_handle);
             let module = match action_id {
                 "open_clipboard" => "clipboard",
                 "open_notes" => "notes",

@@ -84,6 +84,7 @@ pub mod workbench_data;
 pub mod workbench_native;
 pub mod system_monitor;
 mod window_theme;
+mod native_popup;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -108,6 +109,12 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
+            app.manage(native_popup::PopupState::default());
+            let main_config = app.config().app.windows.iter().find(|w| w.label == "main").unwrap();
+            native_popup::attach(
+                tauri::WebviewWindowBuilder::from_config(app.handle(), main_config)?,
+                app.handle(), "main",
+            ).build()?;
             // vec0 扩展必须先于任何 Connection::open 注册（auto_extension 只对之后打开的连接生效）
             nervis_memory::store::register_vec_extension();
 
@@ -442,11 +449,11 @@ pub fn run() {
             // resizable：无边框窗口无原生边框拖拽，尺寸调整走前端热区 + startResizeDragging；
             // min 尺寸与前端自适应高度下限（140）对齐，防拖没。
             {
-                let translate_toast = tauri::WebviewWindowBuilder::new(
-                    app,
+                let translate_toast = native_popup::attach(tauri::WebviewWindowBuilder::new(
+                    app.handle(),
                     "translate-toast",
                     tauri::WebviewUrl::App("/translate-toast.html".into()),
-                )
+                ), app.handle(), "translate-toast")
                 .title("划词翻译")
                 .decorations(false)
                 .transparent(true)
@@ -511,6 +518,10 @@ pub fn run() {
             commands::window::toggle_window,
             commands::window::resize_window,
             commands::window::set_blur_hold,
+            native_popup::native_popup_wait,
+            native_popup::native_popup_layout,
+            native_popup::native_popup_show,
+            native_popup::native_popup_close,
             commands::window::show_launcher,
             commands::window::workbench_open_main_view,
             workbench_data::get_workbench_snapshot,
@@ -806,6 +817,7 @@ fn setup_translate_toast_blur_handler(toast: &tauri::WebviewWindow, app_handle: 
     toast.on_window_event(move |event| {
         if let tauri::WindowEvent::Focused(focused) = event {
             if !focused {
+                if native_popup::has_popup(&toast_handle, "translate-toast") { return; }
                 // pin 固定：失焦不隐藏（驻留对照阅读），关闭时由前端复位
                 let pinned = toast_handle
                     .try_state::<translate::TranslateToastPinned>()
@@ -853,7 +865,8 @@ fn setup_window_handlers(app_handle: &tauri::AppHandle) {
         if let tauri::WindowEvent::Focused(focused) = event {
             if !focused {
                 // Skip if we're ignoring blur events (recently shown or explicitly held)
-                if ignore_blur_clone.load(Ordering::Relaxed) || blur_hold_clone.load(Ordering::Relaxed) {
+                if ignore_blur_clone.load(Ordering::Relaxed) || blur_hold_clone.load(Ordering::Relaxed)
+                    || native_popup::has_popup(&app_handle_clone, "main") {
                     return;
                 }
 
@@ -898,6 +911,9 @@ pub struct WindowFocusState {
 }
 
 impl WindowFocusState {
+    pub fn is_blur_held(&self) -> bool {
+        self.blur_hold.load(Ordering::Relaxed) || self.ignore_blur.load(Ordering::Relaxed)
+    }
     pub fn set_ignore_blur_for(&self, duration: Duration) {
         self.ignore_blur.store(true, Ordering::Relaxed);
         let flag = self.ignore_blur.clone();
@@ -986,27 +1002,10 @@ pub(crate) fn show_main_window(app_handle: &tauri::AppHandle) {
             focus_state.set_ignore_blur_for(Duration::from_millis(300));
         }
 
-        // 智能检测：在鼠标所在的显示器显示窗口
-        const TOP_PADDING: i32 = 100;
-        const WINDOW_WIDTH: i32 = 800;
-
-        // 获取鼠标所在的显示器
-        let target_monitor = get_monitor_at_cursor(app_handle);
-
-        if let Some(monitor) = target_monitor {
-            let monitor_pos = monitor.position();
-            let monitor_size = monitor.size();
-            let scale_factor = monitor.scale_factor();
-
-            // 修复：将逻辑像素宽度转换为物理像素
-            let window_width_physical = (WINDOW_WIDTH as f64 * scale_factor) as i32;
-
-            // 计算窗口居中位置（水平居中，顶部偏移）
-            let x = monitor_pos.x + (monitor_size.width as i32 - window_width_physical) / 2;
-            let y = monitor_pos.y + TOP_PADDING;
-
-            let _ =
-                window.set_position(tauri::Position::Physical(tauri::PhysicalPosition { x, y }));
+        // A repeated shortcut can move an already visible page to another monitor.
+        native_popup::close_owner(app_handle, "main");
+        if let Err(error) = commands::window::position_window_at_top(&window) {
+            log::warn!("定位主窗口失败: {error}");
         }
 
         let _ = window.show();
@@ -1034,6 +1033,7 @@ pub(crate) fn toggle_main_window(app_handle: &tauri::AppHandle) {
     if let Some(window) = app_handle.get_webview_window("main") {
         match window.is_visible() {
             Ok(true) => {
+                native_popup::close_owner(app_handle, "main");
                 let _ = window.hide();
             }
             Ok(false) => {

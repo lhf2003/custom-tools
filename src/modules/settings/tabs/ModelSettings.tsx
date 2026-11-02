@@ -780,7 +780,7 @@ export function ModelSettings() {
                 disabled={!config?.provider_id}
                 placeholder="强度"
                 className="w-20"
-                menuClassName="w-24"
+                menuWidth={96}
               />
             </div>
           );

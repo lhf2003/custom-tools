@@ -340,7 +340,7 @@ pub fn apply_theme(app: &AppHandle, mode: &str) -> Result<(), String> {
 fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
     let theme = crate::window_theme::saved_preference(app)?;
     let window =
-        WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("/system-monitor.html".into()))
+        crate::native_popup::attach(WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("/system-monitor.html".into())), app, LABEL)
             .title("FlowHub 系统监控")
             .theme(theme)
             .decorations(false)
@@ -495,6 +495,7 @@ pub async fn hide_system_monitor(app: AppHandle) -> Result<(), String> {
 }
 
 fn hide_now(app: &AppHandle) -> Result<(), String> {
+    crate::native_popup::close_owner(app, LABEL);
     shared(app)?.wanted.store(false, Ordering::Release);
     if let Some(window) = app.get_webview_window(LABEL) {
         window.hide().map_err(|e| e.to_string())?;

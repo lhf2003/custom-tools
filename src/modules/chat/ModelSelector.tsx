@@ -1,3 +1,4 @@
+import { NativePopup } from '@/components/NativePopup';
 import { useEffect, useRef, useState } from 'react';
 import { Bot, Brain, Check, ChevronDown } from 'lucide-react';
 import { useLlmProviderStore } from '@/stores/llmProviderStore';
@@ -21,15 +22,12 @@ export function ModelSelector() {
     providers,
     models,
     sceneConfigs,
-    loadProviders,
-    loadSceneConfigs,
     loadModels,
     setSceneModel,
     setSceneThinkingMode,
   } = useLlmProviderStore();
 
   const [openPanel, setOpenPanel] = useState<'model' | 'thinking' | null>(null);
-  const [menuBox, setMenuBox] = useState<{ top: number; right: number } | null>(null);
   const modelBtnRef = useRef<HTMLButtonElement>(null);
   const thinkingBtnRef = useRef<HTMLButtonElement>(null);
 
@@ -89,6 +87,7 @@ export function ModelSelector() {
     const currentConfig = sceneConfigs.chat;
     if (value === '__clear__') {
       await setSceneModel('chat', 0, '', currentConfig?.thinking_mode ?? false, currentConfig?.reasoning_effort ?? 'medium');
+      setOpenPanel(null);
       return;
     }
     const [providerIdStr, ...rest] = value.split(':');
@@ -118,9 +117,6 @@ export function ModelSelector() {
   };
 
   const openPanelAt = (panel: 'model' | 'thinking') => {
-    const ref = panel === 'model' ? modelBtnRef : thinkingBtnRef;
-    const rect = ref.current?.getBoundingClientRect();
-    if (rect) setMenuBox({ top: rect.bottom + 4, right: window.innerWidth - rect.right });
     setOpenPanel(panel);
   };
 
@@ -144,18 +140,8 @@ export function ModelSelector() {
   const isCurrentModel = (value: string) =>
     config?.provider_id ? value === `${config.provider_id}:${config.model_id}` : false;
 
-  const menuStyle = {
-    top: menuBox?.top,
-    right: menuBox?.right,
-    WebkitBackdropFilter: 'blur(20px)',
-    backdropFilter: 'blur(20px)',
-  } as React.CSSProperties;
-
   return (
     <>
-      {/* 点击外部关闭（fixed 遮罩 z-40，低于面板） */}
-      {openPanel && <div className="fixed inset-0 z-40" onClick={() => setOpenPanel(null)} data-tauri-drag-region={undefined} />}
-
       {/* 模型按钮：模型名（未配置时提示） */}
       <button
         ref={modelBtnRef}
@@ -200,12 +186,9 @@ export function ModelSelector() {
       </button>
 
       {/* 模型面板：按提供商分组的模型列表，点击即选即关 */}
-      {openPanel === 'model' && menuBox && (
-        <div
-          className="fixed z-50 min-w-[200px] max-w-[260px] max-h-[300px] overflow-y-auto rounded-xl border border-app-border bg-app-bg-primary/80 shadow-lg p-1.5 animate-in fade-in duration-150"
-          style={menuStyle}
-          data-tauri-drag-region={undefined}
-        >
+      {openPanel === 'model' && (
+        <NativePopup anchorRef={modelBtnRef} align="right" width={260} label="选择模型" onClose={() => setOpenPanel(null)}>
+        <div className="max-h-[300px] overflow-y-auto p-1.5">
           {totalModelOptions === 0 ? (
             <div className="px-2.5 py-3 text-center text-xs text-app-text-tertiary">暂无可用模型</div>
           ) : (
@@ -237,15 +220,13 @@ export function ModelSelector() {
             ))
           )}
         </div>
+        </NativePopup>
       )}
 
       {/* 思考面板：关闭 + 思考等级，点击即选即关 */}
-      {openPanel === 'thinking' && menuBox && (
-        <div
-          className="fixed z-50 min-w-[140px] rounded-xl border border-app-border bg-app-bg-primary/80 shadow-lg p-1.5 animate-in fade-in duration-150"
-          style={menuStyle}
-          data-tauri-drag-region={undefined}
-        >
+      {openPanel === 'thinking' && (
+        <NativePopup anchorRef={thinkingBtnRef} align="right" width={160} label="选择思考模式" onClose={() => setOpenPanel(null)}>
+        <div className="p-1.5">
           {[{ value: '__off__', label: '关闭' }, ...effortOptions].map((opt) => {
             const current = isCurrentEffort(opt.value);
             return (
@@ -264,6 +245,7 @@ export function ModelSelector() {
             );
           })}
         </div>
+        </NativePopup>
       )}
     </>
   );

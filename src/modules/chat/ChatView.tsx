@@ -66,7 +66,6 @@ export function ChatView() {
   const [historyOpen, setHistoryOpen] = useState(false);
   const [historyLoading, setHistoryLoading] = useState(false);
   const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
-  const [historyPos, setHistoryPos] = useState({ top: 0, right: 0 });
   // 消息重播：正在播报的消息下标（Rust 播完/被打断广播 moss:tts:done 清态）
   const [playingIdx, setPlayingIdx] = useState<number | null>(null);
   // 复制反馈：成功勾/失败叉，1.5s 自动复位（按钮即反馈，不弹 toast）
@@ -524,13 +523,6 @@ export function ChatView() {
       setHistoryOpen(false);
       return;
     }
-    const rect = historyBtnRef.current?.getBoundingClientRect();
-    if (rect) {
-      setHistoryPos({
-        top: rect.bottom + 4,
-        right: window.innerWidth - rect.right,
-      });
-    }
     setHistoryOpen(true);
     setHistoryLoading(true);
     try {
@@ -801,14 +793,12 @@ export function ChatView() {
         />
       )}
 
-      {/* ── Session history dropdown（fixed 定位，不受布局裁剪影响） ── */}
+      {/* ── Session history native Acrylic popup ── */}
       {historyOpen && (
         <SessionHistoryPanel
           loading={historyLoading}
           sessions={sessions}
           currentSessionId={sessionId}
-          top={historyPos.top}
-          right={historyPos.right}
           anchorRef={historyBtnRef}
           onClose={closeHistory}
           onSwitch={switchSession}

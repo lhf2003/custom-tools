@@ -86,7 +86,7 @@ function TranslateSettingsPanel() {
         }}
         placeholder="目标语言"
         className="w-24"
-        menuClassName="w-28"
+        menuWidth={112}
       />
     </SettingRow>
   );

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import {
   ClipboardPaste,
@@ -9,6 +9,7 @@ import {
   Scissors,
   TextSelect,
 } from 'lucide-react';
+import { NativePopup } from './NativePopup';
 import { MenuPanel } from './ActionMenu';
 import { useAppStore } from '@/stores/appStore';
 import { useToastStore } from '@/stores/toastStore';
@@ -92,7 +93,6 @@ function insertIntoEditable(
  */
 export function GlobalContextMenu({ fallbackItems }: GlobalContextMenuProps) {
   const [menu, setMenu] = useState<MenuState | null>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
   const { addToast } = useToastStore();
 
   const close = useCallback(() => setMenu(null), []);
@@ -233,80 +233,16 @@ export function GlobalContextMenu({ fallbackItems }: GlobalContextMenuProps) {
       const target = e.target as HTMLElement | null;
       if (!target) return;
       e.preventDefault();
-      // 右键落在已打开的菜单上：不重建，保持原菜单（与原生行为一致）
-      if (menuRef.current?.contains(target)) return;
       setMenu({ x: e.clientX, y: e.clientY, items: buildItems(target) });
     };
     window.addEventListener('contextmenu', handleContextMenu);
     return () => window.removeEventListener('contextmenu', handleContextMenu);
   }, [buildItems]);
 
-  // 关闭路径：点外部/Escape/滚动/失焦/缩放，与原生菜单一致
-  // （失焦同时覆盖启动器失焦隐藏后菜单滞留的情形）
-  useEffect(() => {
-    if (!menu) return;
-    const handleMouseDown = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) close();
-    };
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      // 捕获阶段拦截 + stopPropagation：菜单是顶层浮层，Escape 只关菜单，
-      // 不再落到壳的 Escape 处理（返回启动器/隐藏窗口）
-      e.stopPropagation();
-      close();
-    };
-    window.addEventListener('mousedown', handleMouseDown);
-    window.addEventListener('keydown', handleKeyDown, true);
-    window.addEventListener('blur', close);
-    window.addEventListener('resize', close);
-    window.addEventListener('scroll', close, true);
-    return () => {
-      window.removeEventListener('mousedown', handleMouseDown);
-      window.removeEventListener('keydown', handleKeyDown, true);
-      window.removeEventListener('blur', close);
-      window.removeEventListener('resize', close);
-      window.removeEventListener('scroll', close, true);
-    };
-  }, [menu, close]);
-
-  // 渲染后按实测尺寸钳制进视口；数值无变化时返回 prev 防收敛重入（同 PluginHost 右键菜单）
-  useLayoutEffect(() => {
-    if (!menu || !menuRef.current) return;
-    const rect = menuRef.current.getBoundingClientRect();
-    const overflowX = menu.x + rect.width - window.innerWidth;
-    const overflowY = menu.y + rect.height - window.innerHeight;
-    if (overflowX <= 0 && overflowY <= 0) return;
-    setMenu((prev) => {
-      if (!prev) return prev;
-      const x = Math.max(8, prev.x - Math.max(0, overflowX));
-      const y = Math.max(8, prev.y - Math.max(0, overflowY));
-      if (x === prev.x && y === prev.y) return prev;
-      return { ...prev, x, y };
-    });
-  }, [menu]);
-
-  // 菜单容器 mousedown 一律 preventDefault：不抢输入框焦点、不清选区，剪切/粘贴/全选才有作用目标
-  useEffect(() => {
-    const el = menuRef.current;
-    if (!menu || !el) return;
-    const preventDefault = (e: MouseEvent) => e.preventDefault();
-    el.addEventListener('mousedown', preventDefault);
-    return () => el.removeEventListener('mousedown', preventDefault);
-  }, [menu]);
-
   if (!menu) return null;
 
   return (
-    <div
-      ref={menuRef}
-      className="fixed z-[1000] min-w-[220px] max-w-[calc(100vw-16px)] bg-app-bg-primary/80 border border-app-border rounded-xl shadow-lg animate-in fade-in duration-150"
-      style={{
-        left: menu.x,
-        top: menu.y,
-        WebkitBackdropFilter: 'blur(20px)',
-        backdropFilter: 'blur(20px)',
-      }}
-    >
+    <NativePopup point={menu} width={240} onClose={close}>
       <MenuPanel
         items={menu.items}
         onItemClick={(item) => {
@@ -314,6 +250,6 @@ export function GlobalContextMenu({ fallbackItems }: GlobalContextMenuProps) {
           close();
         }}
       />
-    </div>
+    </NativePopup>
   );
 }

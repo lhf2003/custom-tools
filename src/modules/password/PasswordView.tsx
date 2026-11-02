@@ -1,3 +1,4 @@
+import { NativePopup } from '@/components/NativePopup';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { Search, Plus, Copy, Check, Eye, EyeOff, Lock, Trash2, X, Globe, Shield, LayoutGrid, Pencil, ExternalLink, Folder, Loader2, User } from 'lucide-react';
 import { invoke } from '@tauri-apps/api/core';
@@ -1083,26 +1084,8 @@ function PasswordDetail({
  *  注意 MenuPanel 只转发点击事件，item.onClick 必须在这里调用。 */
 function PasswordContextMenu({ x, y, items, onClose }: { x: number; y: number; items: MenuItem[]; onClose: () => void }) {
   return (
-    <div
-      className="fixed inset-0 z-50"
-      onClick={onClose}
-      onContextMenu={(e) => { e.preventDefault(); onClose(); }}
-    >
-      <div
-        className="absolute min-w-[160px] bg-app-bg-primary/80 border border-app-border rounded-xl shadow-lg animate-in fade-in duration-150"
-        style={{
-          left: Math.min(x, window.innerWidth - 176),
-          top: Math.min(y, window.innerHeight - (items.length * 40 + 24)),
-          WebkitBackdropFilter: 'blur(20px)',
-          backdropFilter: 'blur(20px)',
-        }}
-        onClick={(e) => e.stopPropagation()}
-      >
-        <MenuPanel
-          items={items}
-          onItemClick={(item) => { item.onClick(); onClose(); }}
-        />
-      </div>
-    </div>
+    <NativePopup point={{ x, y }} width={220} onClose={onClose}>
+      <MenuPanel items={items} onItemClick={(item) => { item.onClick(); onClose(); }} />
+    </NativePopup>
   );
 }

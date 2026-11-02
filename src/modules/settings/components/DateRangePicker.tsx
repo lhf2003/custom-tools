@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
+import { NativePopup } from '@/components/NativePopup';
 import {
   Calendar,
   ChevronDown,
@@ -117,6 +118,7 @@ export function DateRangePicker({
   onApply,
   className = '',
 }: DateRangePickerProps) {
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [isOpen, setIsOpen] = useState(false);
   const [draft, setDraft] = useState<Draft | null>(null);
 
@@ -222,6 +224,7 @@ export function DateRangePicker({
     <div className={`relative ${className}`}>
       <button
         type="button"
+        ref={triggerRef}
         onClick={() => (isOpen ? close() : openPicker())}
         className={`flex items-center gap-2 px-3 py-2 rounded-lg text-sm border transition-all duration-200 ease-out cursor-pointer
           bg-app-bg-tertiary border-app-border text-app-text-primary hover:border-app-border-emphasis
@@ -236,13 +239,8 @@ export function DateRangePicker({
       </button>
 
       {isOpen && draft && (
-        <>
-          {/* 点击遮罩关闭（草稿丢弃，与取消等价） */}
-          <div className="fixed inset-0 z-40" onClick={close} />
-          <div
-            className="absolute right-0 top-full mt-2 z-50 w-[560px] rounded-xl border border-app-border bg-app-bg-primary/80 shadow-lg p-3 animate-slide-up"
-            style={{ WebkitBackdropFilter: 'blur(20px)', backdropFilter: 'blur(20px)' }}
-          >
+        <NativePopup anchorRef={triggerRef} align="right" width={560} keyboard="custom" label="选择时间范围" onClose={close}>
+          <div className="p-3">
             {/* 预设 */}
             <div className="flex gap-1.5 mb-3">
               {PRESETS.map((p) => (
@@ -399,7 +397,7 @@ export function DateRangePicker({
               </div>
             </div>
           </div>
-        </>
+        </NativePopup>
       )}
     </div>
   );

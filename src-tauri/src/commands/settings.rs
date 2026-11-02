@@ -18,6 +18,7 @@ fn publish_appearance(
     theme_changed: bool,
 ) -> Result<(), String> {
     if theme_changed {
+        crate::native_popup::apply_theme(app, &settings.theme);
         if let Err(error) = crate::window_theme::apply_main(app, &settings.theme) {
             log::warn!("Failed to apply launcher theme: {error}");
         }

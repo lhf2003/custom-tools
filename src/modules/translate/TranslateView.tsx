@@ -151,7 +151,7 @@ export function TranslateView() {
               onChange={handleTargetChange}
               placeholder="目标语言"
               className="w-24"
-              menuClassName="w-28"
+              menuWidth={112}
             />
             <Tooltip content="清空">
               <button

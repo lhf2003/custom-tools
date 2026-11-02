@@ -174,7 +174,7 @@ pub fn apply_theme(app: &AppHandle, mode: &str) -> Result<(), String> {
 fn create_workbench(app: &AppHandle, shared: &Arc<Mutex<Shared>>) -> Result<(), String> {
     let theme = crate::window_theme::saved_preference(app)?;
     let window =
-        WebviewWindowBuilder::new(app, WORKBENCH, WebviewUrl::App("/workbench.html".into()))
+        crate::native_popup::attach(WebviewWindowBuilder::new(app, WORKBENCH, WebviewUrl::App("/workbench.html".into())), app, WORKBENCH)
             .title("FlowHub 工作台")
             .theme(theme)
             .decorations(false)
@@ -336,6 +336,7 @@ fn show_now(app: &AppHandle) -> Result<(), String> {
 }
 
 fn hide_now(app: &AppHandle) -> Result<(), String> {
+    crate::native_popup::close_owner(app, WORKBENCH);
     let shared = shared(app)?;
     let state = {
         let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;

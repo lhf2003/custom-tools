@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { NativePopup } from '@/components/NativePopup';
 import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { FolderOpen, MoreHorizontal, Package, Sparkles, Trash2 } from 'lucide-react';
@@ -72,63 +72,6 @@ function MoreMenu({
   const [isOpen, setIsOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  // 菜单 portal 到 body + fixed 定位：SettingGroup 容器 overflow-hidden 会裁剪 absolute 菜单
-  const [menuBox, setMenuBox] = useState<{ top?: number; bottom?: number; right: number }>({ right: 0 });
-  const [dropUp, setDropUp] = useState(false);
-
-  // fixed 几何：右缘对齐触发器；下方空间不足且上方够时向上翻（与 CustomSelect 同一策略）
-  const updateMenuPosition = useCallback(() => {
-    const trigger = triggerRef.current;
-    if (!trigger) return;
-    const rect = trigger.getBoundingClientRect();
-    const itemCount = 3;
-    const estimatedHeight = itemCount * 36 + 12 + 13; // 项高 + 面板 padding + 分隔线
-    const gap = 8;
-    const up = window.innerHeight - rect.bottom < estimatedHeight && rect.top > estimatedHeight;
-    setDropUp(up);
-    setMenuBox({
-      right: window.innerWidth - rect.right,
-      ...(up
-        ? { bottom: window.innerHeight - rect.top + gap }
-        : { top: rect.bottom + gap }),
-    });
-  }, []);
-
-  useEffect(() => {
-    if (isOpen) updateMenuPosition();
-  }, [isOpen, updateMenuPosition]);
-
-  // 滚动/缩放时跟随触发器重新定位（设置页在内部容器滚动，需 capture 阶段捕获）
-  useEffect(() => {
-    if (!isOpen) return;
-    let raf = 0;
-    const handler = () => {
-      cancelAnimationFrame(raf);
-      raf = requestAnimationFrame(updateMenuPosition);
-    };
-    window.addEventListener('scroll', handler, true);
-    window.addEventListener('resize', handler);
-    return () => {
-      cancelAnimationFrame(raf);
-      window.removeEventListener('scroll', handler, true);
-      window.removeEventListener('resize', handler);
-    };
-  }, [isOpen, updateMenuPosition]);
-
-  useEffect(() => {
-    if (!isOpen) return;
-    const handleClickOutside = (e: MouseEvent) => {
-      const target = e.target as Node;
-      if (containerRef.current?.contains(target)) return;
-      // 菜单 portal 在 body 下、不在 containerRef 内，需单独判定
-      if (menuRef.current?.contains(target)) return;
-      setIsOpen(false);
-    };
-    document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen]);
-
   return (
     <div ref={containerRef} className="relative flex-shrink-0">
       <button
@@ -139,15 +82,8 @@ function MoreMenu({
       >
         <MoreHorizontal size={16} />
       </button>
-      {isOpen &&
-        createPortal(
-          <div
-            ref={menuRef}
-            className={`fixed min-w-[180px] bg-app-bg-primary/80 border border-app-border rounded-xl shadow-lg z-50 animate-in fade-in duration-150 ${
-              dropUp ? 'slide-in-from-bottom-1' : 'slide-in-from-top-1'
-            }`}
-            style={{ ...menuBox, WebkitBackdropFilter: 'blur(20px)', backdropFilter: 'blur(20px)' }}
-          >
+      {isOpen && (
+        <NativePopup anchorRef={triggerRef} align="right" width={200} onClose={() => setIsOpen(false)}>
             <MenuPanel
               items={[
                 {
@@ -182,9 +118,8 @@ function MoreMenu({
               ]}
               onItemClick={(item) => item.onClick()}
             />
-          </div>,
-          document.body
-        )}
+        </NativePopup>
+      )}
     </div>
   );
 }

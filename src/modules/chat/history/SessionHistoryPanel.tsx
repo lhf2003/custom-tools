@@ -1,3 +1,4 @@
+import { NativePopup } from '@/components/NativePopup';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Check, X } from 'lucide-react';
 import { formatRelativeTime, previewText, type ChatSessionSummary } from '../sessionUtils';
@@ -6,8 +7,6 @@ interface SessionHistoryPanelProps {
   loading: boolean;
   sessions: ChatSessionSummary[];
   currentSessionId: number | null;
-  top: number;
-  right: number;
   /** 面板外的锚点（历史按钮）：点它不触发外点关闭（其 click 会走开合切换） */
   anchorRef: React.RefObject<HTMLElement | null>;
   onClose: () => void;
@@ -16,30 +15,21 @@ interface SessionHistoryPanelProps {
   onDelete: (id: number) => void;
 }
 
-/** 会话历史浮层（fixed 定位，不受布局裁剪影响）：键盘导航 + 两态删除确认 + 入场动效 */
+/** 会话历史原生 Acrylic 弹窗：键盘导航 + 两态删除确认 */
 export function SessionHistoryPanel({
   loading,
   sessions,
   currentSessionId,
-  top,
-  right,
   anchorRef,
   onClose,
   onSwitch,
   onDelete,
 }: SessionHistoryPanelProps) {
-  // 入场动效（reduced-motion 由 motion-reduce 变体降级）
-  const [visible, setVisible] = useState(false);
   const [idx, setIdx] = useState(0);
   // 会话删除两态确认：armed 后 3s 未确认自动复位
   const [armedId, setArmedId] = useState<number | null>(null);
   const armedTimerRef = useRef<number | null>(null);
   const panelRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const raf = requestAnimationFrame(() => setVisible(true));
-    return () => cancelAnimationFrame(raf);
-  }, []);
 
   // 卸载清理两态确认定时器（防卸载后 setState 与资源滞留）
   useEffect(() => {
@@ -52,17 +42,6 @@ export function SessionHistoryPanel({
   useEffect(() => {
     if (!loading) panelRef.current?.focus();
   }, [loading]);
-
-  // 点击浮层外部关闭
-  useEffect(() => {
-    const onDown = (e: MouseEvent) => {
-      const t = e.target as Node;
-      if (panelRef.current?.contains(t) || anchorRef.current?.contains(t)) return;
-      onClose();
-    };
-    document.addEventListener('mousedown', onDown);
-    return () => document.removeEventListener('mousedown', onDown);
-  }, [onClose, anchorRef]);
 
   // 键盘导航时保持高亮条目可见
   useEffect(() => {
@@ -116,21 +95,15 @@ export function SessionHistoryPanel({
   );
 
   return (
+    <NativePopup anchorRef={anchorRef} align="right" width={320} keyboard="custom" label="会话历史" onClose={onClose}>
     <div
       ref={panelRef}
       tabIndex={-1}
       role="listbox"
       aria-label="会话历史"
       onKeyDown={handleKeyDown}
-      className={`fixed z-50 w-80 max-h-80 overflow-y-auto rounded-xl border border-app-border bg-app-bg-primary/80 shadow-lg outline-none transition-all duration-150 ease-out motion-reduce:transition-none ${
-        visible ? 'opacity-100 translate-y-0' : 'opacity-0 -translate-y-1'
-      }`}
-      style={{
-        top,
-        right,
-        WebkitBackdropFilter: 'blur(20px)',
-        backdropFilter: 'blur(20px)',
-      }}
+      className="max-h-80 overflow-y-auto outline-none"
+      data-popup-autofocus
     >
       {loading ? (
         <div className="p-3 space-y-2">
@@ -198,5 +171,6 @@ export function SessionHistoryPanel({
         </ul>
       )}
     </div>
+    </NativePopup>
   );
 }

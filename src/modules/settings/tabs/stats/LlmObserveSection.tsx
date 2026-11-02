@@ -193,7 +193,7 @@ export function LlmObserveSection() {
             onChange={setSource}
             placeholder="全部来源"
             className="w-32"
-            menuClassName="w-44"
+            menuWidth={176}
           />
           <CustomSelect
             value={model}
@@ -201,7 +201,7 @@ export function LlmObserveSection() {
             onChange={setModel}
             placeholder="全部模型"
             className="w-36"
-            menuClassName="w-56"
+            menuWidth={224}
           />
           <DateRangePicker
             preset={preset}

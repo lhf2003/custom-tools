@@ -43,9 +43,7 @@ svg { flex-shrink: 0; }
 .sm-status i { width: 5px; height: 5px; background: var(--app-text-disabled); border-radius: 50%; }
 .sm-status.is-live i { background: var(--app-status-success); }
 .sm-dock { display: flex; align-items: center; gap: 5px; margin-left: auto; font-size: 11px; color: var(--sm-muted); }
-.sm-dock select { max-width: 110px; padding: 4px 3px; border: 0; border-radius: 6px; background: transparent; cursor: pointer; }
-.sm-dock select:hover { background: var(--app-bg-hover); }
-.sm-dock option { background: var(--app-bg-elevated); color: var(--app-text-primary); }
+.sm-dock button[aria-haspopup] { min-height: 28px; max-width: 112px; padding: 4px 6px; font-size: 11px; }
 .sm-retry { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 6px; color: var(--sm-muted); }
 .sm-retry:hover { background: var(--app-bg-hover); }
 .sm-error { display: flex; align-items: flex-start; gap: 7px; margin: 0 16px 10px; padding: 9px 10px; border-radius: 8px; background: var(--sm-error-bg); color: var(--sm-error-text); font-size: 11px; line-height: 1.6; max-height: 100px; overflow: auto; overflow-wrap: anywhere; }

@@ -1,3 +1,4 @@
+import { CustomSelect } from '@/modules/settings/components/CustomSelect';
 import { useCallback, useEffect, useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
 import { invoke } from '@tauri-apps/api/core';
@@ -133,7 +134,7 @@ export function SystemMonitorApp() {
       </div>
     </header>
 
-    <div className="sm-state-bar"><span className={`sm-status ${live ? 'is-live' : ''}`} role="status"><i />{status}</span>{!compact && <label className="sm-dock" htmlFor="sm-dock-edge"><span>停靠</span><select id="sm-dock-edge" aria-label="屏幕边缘停靠位置" disabled={busy || !windowState} value={windowState?.dock ?? 'free'} onChange={(event) => { void run(() => updateWindow({ dock: event.target.value as DockEdge })); }}><option value="free">自由放置</option><option value="left">屏幕左侧</option><option value="right">屏幕右侧</option><option value="top">屏幕顶部</option><option value="bottom">屏幕底部</option></select></label>}<button className="sm-retry" title="重新读取状态" aria-label="重新读取监控状态" disabled={busy} onClick={() => { void retry(); }}><RefreshCw size={12} /></button></div>
+    <div className="sm-state-bar"><span className={`sm-status ${live ? 'is-live' : ''}`} role="status"><i />{status}</span>{!compact && <div className="sm-dock"><span>停靠</span><CustomSelect id="sm-dock-edge" ariaLabel="屏幕边缘停靠位置" placeholder="屏幕边缘停靠位置" className="w-28" disabled={busy || !windowState} value={windowState?.dock ?? 'free'} onChange={(value) => { void run(() => updateWindow({ dock: value as DockEdge })); }} options={[{value:'free',label:'自由放置'},{value:'left',label:'屏幕左侧'},{value:'right',label:'屏幕右侧'},{value:'top',label:'屏幕顶部'},{value:'bottom',label:'屏幕底部'}]} /></div>}<button className="sm-retry" title="重新读取状态" aria-label="重新读取监控状态" disabled={busy} onClick={() => { void retry(); }}><RefreshCw size={12} /></button></div>
 
     {(actionError || error) && <div className="sm-error" role="alert"><AlertCircle size={15} /><span>{actionError || error}</span></div>}
 

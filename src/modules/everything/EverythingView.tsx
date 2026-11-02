@@ -1,3 +1,4 @@
+import { NativePopup } from '@/components/NativePopup';
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import type { ReactNode } from 'react';
 import { Search, FileText, Folder, HardDrive, ExternalLink, ChevronDown, RefreshCw, Power, Clock } from 'lucide-react';
@@ -207,6 +208,7 @@ export function EverythingView() {
   const [sortDesc, setSortDesc] = useState(true);
   const [frequentFiles, setFrequentFiles] = useState<FrequentFile[]>([]);
   const [isOpenFolderHovered, setIsOpenFolderHovered] = useState(false);
+  const categoryRef = useRef<HTMLButtonElement>(null);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
   const listRef = useRef<HTMLDivElement>(null);
@@ -537,6 +539,7 @@ export function EverythingView() {
         />
         {/* 分类选择（原左侧栏，移到输入框右侧） */}
         <button
+          ref={categoryRef}
           onClick={() => setCategoryOpen((o) => !o)}
           className="ml-3 shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-white/10 text-sm text-app-text-secondary hover:bg-white/5 transition-colors"
         >
@@ -544,15 +547,8 @@ export function EverythingView() {
           <ChevronDown className={`w-3.5 h-3.5 transition-transform ${categoryOpen ? 'rotate-180' : ''}`} />
         </button>
         {categoryOpen && (
-          <>
-            <button
-              type="button"
-              tabIndex={-1}
-              aria-label="关闭分类菜单"
-              className="fixed inset-0 z-10 w-full h-full cursor-default bg-transparent border-0 p-0 outline-none"
-              onClick={() => setCategoryOpen(false)}
-            />
-            <div className="absolute right-4 top-full mt-1 z-20 w-40 py-1 rounded-lg border border-white/10 bg-app-bg-elevated shadow-xl max-h-72 overflow-y-auto">
+          <NativePopup anchorRef={categoryRef} align="right" width={180} label="文件分类" onClose={() => setCategoryOpen(false)}>
+            <div className="py-1 max-h-72 overflow-y-auto">
               {categories.map((cat) => (
                 <button
                   key={cat.id}
@@ -567,7 +563,7 @@ export function EverythingView() {
                 </button>
               ))}
             </div>
-          </>
+          </NativePopup>
         )}
       </div>
 
