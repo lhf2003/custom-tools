@@ -162,7 +162,7 @@ export function LlmObserveSection() {
     <button
       onClick={() => toggleSort(key)}
       className={`flex items-center justify-end gap-0.5 w-full transition-colors cursor-pointer ${
-        sort.key === key ? 'text-app-text-secondary' : 'text-app-text-disabled hover:text-app-text-tertiary'
+        sort.key === key ? 'text-app-text-secondary' : 'text-app-text-tertiary hover:text-app-text-tertiary'
       }`}
     >
       {label}
@@ -252,12 +252,12 @@ export function LlmObserveSection() {
           }`}
         >
           {sortedRows.length === 0 ? (
-            <p className="text-app-text-disabled text-xs py-2">
+            <p className="text-app-text-tertiary text-xs py-2">
               该筛选条件下还没有调用记录
             </p>
           ) : (
             <div className="space-y-1">
-              <div className={`grid ${MAIN_GRID} gap-2 px-2 text-app-text-disabled text-xs items-center`}>
+              <div className={`grid ${MAIN_GRID} gap-2 px-2 text-app-text-tertiary text-xs items-center`}>
                 <span />
                 <span>来源</span>
                 {sortHeader('次数', 'calls')}
@@ -302,17 +302,17 @@ export function LlmObserveSection() {
                     {state && (
                       <div className="mt-1 mb-2 rounded-lg border border-app-border-subtle bg-white/5 px-3 py-2">
                         {state.loading ? (
-                          <p className="text-app-text-disabled text-xs py-1.5">正在加载调用日志…</p>
+                          <p className="text-app-text-tertiary text-xs py-1.5">正在加载调用日志…</p>
                         ) : state.error ? (
                           <p className="text-app-status-error-text text-xs py-1.5">
                             加载失败：{state.error}
                           </p>
                         ) : state.logs.length === 0 ? (
-                          <p className="text-app-text-disabled text-xs py-1.5">没有调用日志</p>
+                          <p className="text-app-text-tertiary text-xs py-1.5">没有调用日志</p>
                         ) : (
                           <div className="space-y-0.5">
                             <div
-                              className={`grid ${DETAIL_GRID} gap-2 text-app-text-disabled text-xs py-0.5`}
+                              className={`grid ${DETAIL_GRID} gap-2 text-app-text-tertiary text-xs py-0.5`}
                             >
                               <span>模型名称</span>
                               <span className="text-right">输入</span>
@@ -375,7 +375,7 @@ export function LlmObserveSection() {
               })}
             </div>
           )}
-          <p className="text-app-text-disabled text-xs mt-2.5">
+          <p className="text-app-text-tertiary text-xs mt-2.5">
             成本 = token × 模型单价；流式调用（翻译）暂不计 token
           </p>
         </div>

@@ -1,0 +1,248 @@
+.launcher-surface {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: 0;
+  color: var(--app-text-primary);
+
+}
+
+.launcher-toolbar {
+  display: flex;
+  align-items: center;
+  flex: 0 0 62px;
+  min-height: 62px;
+  gap: 10px;
+  padding: 0 15px;
+  border-bottom: 1px solid var(--app-border-subtle);
+}
+
+.launcher-search-icon {
+  width: 20px;
+  height: 20px;
+  flex-shrink: 0;
+  color: var(--app-text-tertiary);
+  stroke-width: 1.8;
+}
+
+.launcher-search-input {
+  flex: 1;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--app-text-primary);
+  font-size: 18px;
+  line-height: 1.5;
+  caret-color: var(--app-brand-primary-light);
+}
+
+.launcher-search-input::placeholder {
+  color: var(--app-text-placeholder);
+}
+
+.launcher-keyboard-hint {
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: 5px;
+  color: var(--app-text-tertiary);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.launcher-keyboard-hint kbd {
+  padding: 1px 5px;
+  border: 1px solid var(--app-border-emphasis);
+  border-radius: 4px;
+  background: var(--app-alpha-white-5);
+  font: inherit;
+}
+
+.launcher-toolbar-divider {
+  flex-shrink: 0;
+  width: 1px;
+  height: 20px;
+  margin: 0 1px;
+  background: var(--app-border-default);
+}
+
+.launcher-workbench-button,
+.launcher-settings-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 7px;
+  height: 36px;
+  border-radius: 8px;
+  color: var(--app-text-secondary);
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.launcher-workbench-button {
+  min-width: 94px;
+  padding: 0 11px;
+  border: 1px solid var(--app-border-default);
+  background: var(--app-alpha-white-5);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.launcher-settings-button {
+  width: 36px;
+  margin-left: -4px;
+}
+
+.launcher-workbench-button svg,
+.launcher-settings-button svg {
+  width: 16px;
+  height: 16px;
+  stroke-width: 1.75;
+}
+
+.launcher-workbench-button:hover:not(:disabled),
+.launcher-settings-button:hover {
+  background: var(--app-bg-hover);
+  color: var(--app-text-primary);
+}
+
+.launcher-workbench-button:disabled {
+  cursor: progress;
+  color: var(--app-text-tertiary);
+}
+
+.launcher-content {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+  padding: 8px 15px 10px;
+}
+
+.launcher-surface--list .launcher-content {
+  padding-top: 0;
+  padding-bottom: 8px;
+}
+
+.launcher-section-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-shrink: 0;
+  min-height: 24px;
+  margin-bottom: 4px;
+}
+
+.launcher-section-heading h2 {
+  color: var(--app-text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.5;
+}
+
+.launcher-expand-button {
+  min-height: 24px;
+  padding: 0 5px;
+  border-radius: 5px;
+  color: var(--app-text-tertiary);
+  font-size: 12px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+
+.launcher-expand-button:hover {
+  background: var(--app-bg-hover);
+  color: var(--app-text-primary);
+}
+
+.launcher-item-card,
+.launcher-item-row {
+  min-width: 0;
+  border-radius: var(--ui-control-radius);
+  transition: background-color 120ms ease, box-shadow 120ms ease;
+}
+
+.launcher-item-card[aria-selected='true'],
+.launcher-item-row[aria-selected='true'] {
+  background: var(--app-bg-active);
+  box-shadow: none;
+}
+
+.launcher-item-card:hover:not([aria-selected='true']),
+.launcher-item-row:hover:not([aria-selected='true']) {
+  background: var(--app-bg-hover);
+}
+
+.launcher-item-row {
+  min-height: 36px;
+}
+
+.launcher-surface .launcher-item-icon {
+  border-radius: var(--ui-control-radius);
+  background: transparent;
+}
+
+.launcher-item-card[aria-selected='true'] .launcher-item-icon,
+.launcher-item-row[aria-selected='true'] .launcher-item-icon {
+  background: color-mix(in srgb, var(--app-bg-primary) 80%, transparent);
+}
+
+.launcher-surface [role='listbox'] {
+  min-height: 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--scrollbar-thumb) transparent;
+  scroll-padding-block: 2px;
+}
+
+.launcher-empty-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 100%;
+  min-height: 64px;
+  padding: 12px 16px;
+  color: var(--app-text-primary);
+  font-size: 14px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.launcher-empty-detail {
+  color: var(--app-text-tertiary);
+  font-size: 12px;
+  line-height: 1.6;
+}
+
+.launcher-surface button:focus-visible,
+.launcher-search-input:focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+
+@media (max-width: 640px) {
+  .launcher-keyboard-hint {
+    display: none;
+  }
+
+  .launcher-toolbar {
+    gap: 8px;
+    padding-inline: 12px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .launcher-surface *,
+  .launcher-surface *::before,
+  .launcher-surface *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+}

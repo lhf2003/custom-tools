@@ -71,7 +71,7 @@ export function PluginSettingsForm({ pluginId, schema }: PluginSettingsFormProps
       {schema.map((item) => (
         <SettingRow key={item.key} title={item.label}>
           {item.type === 'toggle' ? (
-            <Toggle enabled={values[item.key] === '1'} onToggle={(v) => update(item.key, v ? '1' : '0')} />
+            <Toggle label={item.label} enabled={values[item.key] === '1'} onToggle={(v) => update(item.key, v ? '1' : '0')} />
           ) : item.type === 'select' ? (
             <div className="w-56">
               <CustomSelect
@@ -83,6 +83,7 @@ export function PluginSettingsForm({ pluginId, schema }: PluginSettingsFormProps
             </div>
           ) : (
             <input
+              aria-label={item.label}
               type={item.type === 'number' ? 'number' : 'text'}
               className={INPUT_CLASS}
               value={values[item.key]}

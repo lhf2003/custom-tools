@@ -1,5 +1,5 @@
 /**
- * 防主题闪屏引导脚本（index.html / companion-toast.html / translate-toast.html 共享）
+ * 防主题闪屏引导脚本（主窗口、工作台与独立浮窗共享）
  *
  * React 挂载前在 <head> 同步执行：预读 localStorage 缓存的主题模式，
  * 解析为 data-theme（具体主题）+ data-theme-family（明暗族），消除首帧闪屏。

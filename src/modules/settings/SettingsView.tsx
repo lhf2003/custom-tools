@@ -155,10 +155,9 @@ export function SettingsView() {
   }
 
   return (
-    <div className="w-full h-full flex panel-glass">
-      {/* 分组侧边栏：与内容区同一基座色（#1e1e21），分区靠选中态纱层暗示 */}
-      <aside className="w-44 flex flex-col flex-shrink-0">
-        <nav className="flex-1 overflow-y-auto px-2 pb-4">
+    <div className="w-full h-full min-h-0 flex panel-glass">
+      <aside className="w-48 min-h-0 flex flex-col flex-shrink-0 bg-app-bg-hover">
+        <nav aria-label="设置分类" className="flex-1 overflow-y-auto px-2 pt-3 pb-4">
           {NAV_GROUPS.map((group, groupIndex) => (
             <div key={group.label} className={groupIndex === 0 ? 'mt-1' : 'mt-4'}>
               <div className="text-xs font-semibold text-app-text-tertiary px-2.5 mb-1">
@@ -170,14 +169,16 @@ export function SettingsView() {
                 return (
                   <button
                     key={tab.id}
+                    type="button"
+                    aria-current={isActive ? 'page' : undefined}
                     onClick={() => {
                       setMcpEditServer(null);
                       setActiveTab(tab.id);
                     }}
                     className={`w-full flex items-center gap-2.5 px-2.5 py-1.5 mb-0.5 rounded-lg text-sm transition-colors duration-150 cursor-pointer ${
                       isActive
-                        ? 'bg-white/10 text-app-text-primary font-medium'
-                        : 'text-app-text-secondary hover:bg-white/5 hover:text-app-text-primary'
+                        ? 'bg-app-bg-active text-app-text-primary font-medium'
+                        : 'text-app-text-secondary hover:bg-app-bg-hover hover:text-app-text-primary'
                     }`}
                   >
                     <Icon
@@ -196,8 +197,8 @@ export function SettingsView() {
       </aside>
 
       {/* 内容区：切换时 200ms 淡入（opacity 过渡，reduced-motion 安全） */}
-      <div className="flex-1 overflow-y-auto">
-        <div key={activeTab} className="px-7 py-6 animate-fade-in">
+      <div className="flex-1 min-w-0 overflow-y-auto">
+        <div key={activeTab} className="px-6 py-5 motion-safe:animate-fade-in">
           {content}
         </div>
       </div>

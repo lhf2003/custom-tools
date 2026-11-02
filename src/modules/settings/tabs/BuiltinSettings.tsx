@@ -48,7 +48,7 @@ function ClipboardSettingsPanel() {
         title="双击自动粘贴"
         description="双击剪贴板历史项后自动粘贴到光标所在位置"
       >
-        <Toggle enabled={clipboard_auto_paste} onToggle={toggleClipboardAutoPaste} />
+        <Toggle label="双击自动粘贴" enabled={clipboard_auto_paste} onToggle={toggleClipboardAutoPaste} />
       </SettingRow>
       <SettingRow title="历史保存天数" description="超过此天数的历史将被自动清理（0=永久保存）">
         <CustomSelect
@@ -171,6 +171,7 @@ export function BuiltinSettings() {
                 <span className="text-xs text-app-text-disabled">系统必需</span>
               ) : (
                 <Toggle
+                  label={plugin.name}
                   enabled={builtInEnabled[plugin.id] ?? true}
                   onToggle={(v) => handleBuiltInToggle(plugin.id, plugin.name, v)}
                 />

@@ -104,7 +104,7 @@ function ExternalServerCard({
           >
             <Trash2 size={13} />
           </button>
-          <Toggle size="mini" enabled={server.enabled} onToggle={onToggle} />
+          <Toggle label={shownName} size="mini" enabled={server.enabled} onToggle={onToggle} />
         </span>
       </div>
       {showLog && <CallLogModal serverName={shownName} slug={server.name} onClose={() => setShowLog(false)} />}
@@ -405,6 +405,7 @@ export function ToolsSettings() {
                         {g.enabledCount}/{g.tools.length} 开启
                       </span>
                       <Toggle
+                        label={g.label}
                         enabled={g.tools.filter((t) => !t.core).every((t) => t.enabled)}
                         onToggle={(v) => handleGroupToggle(g.tools, v)}
                         onClick={(e) => e.stopPropagation()}
@@ -447,6 +448,7 @@ export function ToolsSettings() {
                             </span>
                           ) : (
                             <Toggle
+                              label={t.display_name}
                               enabled={t.enabled}
                               onToggle={(v) => handleToggle(t, v)}
                             />

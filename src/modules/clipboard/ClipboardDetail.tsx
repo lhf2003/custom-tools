@@ -145,16 +145,16 @@ export function ClipboardDetail({ item, onCopyPartial }: ClipboardDetailProps) {
 
   return (
     <>
-      {/* 头部：单行元信息（类型/时间/来源），高度与左栏搜索行对齐（h-11）。
+      {/* 头部：单行元信息（类型/时间/来源），与左栏共用工具栏尺度。
           条目动作（粘贴/复制/发送给AI/收藏/删除）在页面右键菜单里 */}
-      <div className="flex items-center gap-2 px-5 h-11 border-b border-app-border-subtle shrink-0 min-w-0">
+      <div className="ui-toolbar border-b border-app-border-subtle min-w-0">
         <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded shrink-0 ${config.chipClass}`}>
           {config.label}
         </span>
         <span className="text-xs text-app-text-tertiary shrink-0">{formatTime(item.created_at)}</span>
         {item.source_app && item.source_app !== 'Unknown' && (
           <>
-            <span className="text-app-text-disabled text-xs shrink-0">·</span>
+            <span className="text-app-text-tertiary text-xs shrink-0">·</span>
             {appIcon && <img src={appIcon} alt="" className="w-3.5 h-3.5 rounded shrink-0" />}
             <span className="text-xs text-app-text-tertiary truncate min-w-0">来自 {item.source_app}</span>
           </>
@@ -212,7 +212,7 @@ export function ClipboardDetail({ item, onCopyPartial }: ClipboardDetailProps) {
       </div>
 
       {/* 底部 */}
-      <div className="flex items-center justify-between gap-3 px-5 py-2.5 border-t border-app-border-subtle text-xs text-app-text-disabled shrink-0">
+      <div className="flex items-center justify-between gap-3 px-5 py-2.5 border-t border-app-border-subtle text-xs text-app-text-tertiary shrink-0">
         <span>⏎ 粘贴 · Ctrl+⏎ 复制 · F 收藏 · Del 删除 · 双击粘贴</span>
         <span className="truncate">{footerRight}</span>
       </div>
@@ -404,7 +404,7 @@ function ImageContent({ item }: { item: ClipboardItemData }) {
   if (!src) {
     return (
       <div className="h-full flex items-center justify-center">
-        <Loader2 size={20} className="animate-spin text-app-text-disabled" />
+        <Loader2 size={20} className="animate-spin text-app-text-tertiary" />
       </div>
     );
   }

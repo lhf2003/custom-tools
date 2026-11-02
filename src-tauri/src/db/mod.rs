@@ -354,6 +354,7 @@ impl Database {
 
         // Companion tables (activity_log / habit_patterns / suggestions)
         crate::companion::db::init_tables(&self.conn)?;
+        crate::workbench_data::init_schema(&self.conn)?;
 
         Ok(())
     }

@@ -80,7 +80,10 @@ pub mod search;
 pub mod settings;
 pub mod translate;
 pub mod voice;
+pub mod workbench_data;
+pub mod workbench_native;
 pub mod system_monitor;
+mod window_theme;
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
@@ -165,13 +168,6 @@ pub fn run() {
                     log::warn!("Failed to set always_on_top: {}", e);
                 }
 
-                // Apply OS-level Acrylic blur effect (Windows 10 Fall Creators Update+)
-                // 不传颜色参数，由前端 CSS 完全控制背景色
-                #[cfg(target_os = "windows")]
-                if let Err(e) = window_vibrancy::apply_acrylic(&window, None) {
-                    log::warn!("Failed to apply acrylic vibrancy: {}", e);
-                }
-
                 // Apply rounded window corners at compositor level (Windows 11+)
                 // This clips the Acrylic background to match the visual rounded corners,
                 // preventing the gray rectangular fill in the four corners.
@@ -234,6 +230,9 @@ pub fn run() {
 
             // Setup window event handlers (after settings initialized)
             setup_window_handlers(app.handle());
+            if let Err(error) = window_theme::apply_main(app.handle(), &settings.theme) {
+                log::warn!("Failed to initialize launcher theme: {error}");
+            }
 
             // Initialize previous focused window state for auto-paste
             app.manage(PreviousFocusedWindow::new());
@@ -499,6 +498,7 @@ pub fn run() {
             // Moss 语音播报:当前播报句柄(音频流按次开关,跟随系统默认设备)
             app.manage(moss::tts::TtsState::new());
 
+            workbench_native::init(app.handle());
             system_monitor::init(app.handle());
             log::info!("Application setup completed");
             Ok(())
@@ -511,6 +511,26 @@ pub fn run() {
             commands::window::toggle_window,
             commands::window::resize_window,
             commands::window::set_blur_hold,
+            commands::window::show_launcher,
+            commands::window::workbench_open_main_view,
+            workbench_data::get_workbench_snapshot,
+            workbench_data::workbench_add_files,
+            workbench_data::workbench_add_text,
+            workbench_data::workbench_collect_clipboard,
+            workbench_data::workbench_remove_item,
+            workbench_data::workbench_set_item_pinned,
+            workbench_data::workbench_relocate_file,
+            workbench_data::workbench_save_note,
+            workbench_data::workbench_focus_action,
+            workbench_native::show_workbench,
+            workbench_native::hide_workbench,
+            workbench_native::toggle_workbench,
+            workbench_native::set_workbench_pinned,
+            workbench_native::get_resident_status,
+            workbench_native::get_workbench_window_state,
+            workbench_native::set_resident_enabled,
+            workbench_native::workbench_ready,
+            workbench_native::set_workbench_interaction_hold,
             system_monitor::window::show_system_monitor,
             system_monitor::window::hide_system_monitor,
             system_monitor::window::system_monitor_ready,
@@ -743,6 +763,7 @@ pub fn run() {
         .run(|app_handle, event| {
             // 退出时整树清理搜索 daemon 与 stdio MCP server（cmd→npx→node，不杀会留孤儿进程）
             if matches!(event, tauri::RunEvent::Exit) {
+                workbench_native::shutdown(app_handle);
                 system_monitor::shutdown(app_handle);
                 companion::websearch::shutdown_daemon(app_handle);
                 companion::mcp_stdio::shutdown_all();
@@ -823,6 +844,12 @@ fn setup_window_handlers(app_handle: &tauri::AppHandle) {
     // Hide window when it loses focus (if hide_on_blur is enabled)
     let app_handle_clone = app_handle.clone();
     window.on_window_event(move |event| {
+        #[cfg(windows)]
+        if let tauri::WindowEvent::ThemeChanged(_) = event {
+            if let Some(window) = app_handle_clone.get_webview_window("main") {
+                window_theme::apply_main_acrylic(&window);
+            }
+        }
         if let tauri::WindowEvent::Focused(focused) = event {
             if !focused {
                 // Skip if we're ignoring blur events (recently shown or explicitly held)
@@ -926,9 +953,17 @@ impl PreviousFocusedWindow {
 pub(crate) fn capture_prev_window_hwnd(app_handle: &tauri::AppHandle) {
     if let Some(prev_window_state) = app_handle.try_state::<PreviousFocusedWindow>() {
         unsafe {
-            use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
+            use windows::Win32::UI::WindowsAndMessaging::{
+                GetForegroundWindow, GetWindowThreadProcessId,
+            };
             let hwnd = GetForegroundWindow();
             if !hwnd.0.is_null() {
+                // 搜索和工作台之间切换时，保留原来外部编辑器的粘贴目标。
+                let mut process_id = 0;
+                GetWindowThreadProcessId(hwnd, Some(&mut process_id));
+                if process_id == std::process::id() {
+                    return;
+                }
                 prev_window_state.store(hwnd.0 as isize);
                 log::info!("Captured previous window HWND: {}", hwnd.0 as isize);
             } else {
@@ -1003,6 +1038,8 @@ pub(crate) fn toggle_main_window(app_handle: &tauri::AppHandle) {
             }
             Ok(false) => {
                 show_main_window(app_handle);
+                use tauri::Emitter;
+                let _ = app_handle.emit_to("main", "launcher:show", ());
             }
             Err(e) => log::error!("Failed to check window visibility: {}", e),
         }

@@ -129,7 +129,7 @@ function ExpandChevron({
       // 故不进 Tab 序列（W3C treeview 惯例：交互集中在 treeitem）。
       tabIndex={-1}
       className="w-[2ch] inline-flex items-center justify-center align-middle
-                 text-zinc-500 hover:text-zinc-200 transition-colors select-none"
+                 text-app-text-tertiary hover:text-app-text-primary transition-colors select-none"
     >
       <ChevronRight
         className={`w-3 h-3 motion-safe:transition-transform motion-safe:duration-150 ${
@@ -143,11 +143,11 @@ function ExpandChevron({
 function TypeHint({ nodeType, childCount }: { nodeType: NodeType; childCount: number }) {
   return (
     <>
-      <span className="text-zinc-500 text-xs">
+      <span className="text-app-text-tertiary text-xs">
         {nodeType === 'object' ? 'Object{' : 'Array['}
       </span>
       <span className="text-amber-400 text-xs font-semibold">{childCount}</span>
-      <span className="text-zinc-500 text-xs">
+      <span className="text-app-text-tertiary text-xs">
         {nodeType === 'object' ? '}' : ']'}
       </span>
     </>
@@ -172,7 +172,7 @@ function LineRow({ line, lineNumDigits, focused, onToggle, onFocus, registerRef 
       aria-expanded={line.isExpandable ? line.isExpanded : undefined}
       tabIndex={focused ? 0 : -1}
       onFocus={() => onFocus(line.id)}
-      className="flex items-baseline hover:bg-white/[0.03] focus:bg-white/[0.06] focus:outline-none
+      className="flex items-baseline hover:bg-app-bg-hover focus:bg-app-bg-active focus:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-app-brand-selected
                  group leading-[1.65rem] min-h-[1.65rem]"
     >
       {/* ── Line number（对读屏隐藏：孤立数字无语义，只造噪音） ────────────── */}

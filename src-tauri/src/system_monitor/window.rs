@@ -312,10 +312,37 @@ fn moved(app: &AppHandle, position: PhysicalPosition<i32>) {
     });
 }
 
+#[cfg(windows)]
+fn apply_acrylic_theme(window: &WebviewWindow, theme: tauri::Theme) {
+    let tint = if theme == tauri::Theme::Dark {
+        (30, 30, 33, 190)
+    } else {
+        (245, 247, 250, 190)
+    };
+    if let Err(error) = window_vibrancy::apply_acrylic(window, Some(tint)) {
+        log::warn!("Monitor acrylic: {error}");
+        return;
+    }
+    crate::window_theme::verify_backdrop(window, windows::Win32::Graphics::Dwm::DWMSBT_TRANSIENTWINDOW);
+}
+
+pub fn apply_theme(app: &AppHandle, mode: &str) -> Result<(), String> {
+    if let Some(window) = app.get_webview_window(LABEL) {
+        window
+            .set_theme(crate::window_theme::preference(mode))
+            .map_err(|error| error.to_string())?;
+        #[cfg(windows)]
+        apply_acrylic_theme(&window, window.theme().map_err(|error| error.to_string())?);
+    }
+    Ok(())
+}
+
 fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
+    let theme = crate::window_theme::saved_preference(app)?;
     let window =
         WebviewWindowBuilder::new(app, LABEL, WebviewUrl::App("/system-monitor.html".into()))
             .title("FlowHub 系统监控")
+            .theme(theme)
             .decorations(false)
             .transparent(true)
             .always_on_top(true)
@@ -329,9 +356,7 @@ fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
             .map_err(|e| e.to_string())?;
     #[cfg(windows)]
     {
-        if let Err(error) = window_vibrancy::apply_acrylic(&window, Some((245, 247, 250, 190))) {
-            log::warn!("Monitor acrylic: {error}");
-        }
+        apply_acrylic_theme(&window, window.theme().map_err(|error| error.to_string())?);
         use windows::Win32::Graphics::Dwm::{
             DwmSetWindowAttribute, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND,
         };
@@ -349,6 +374,12 @@ fn create(app: &AppHandle) -> Result<WebviewWindow, String> {
     }
     let app = app.clone();
     window.on_window_event(move |event| match event {
+        #[cfg(windows)]
+        tauri::WindowEvent::ThemeChanged(theme) => {
+            if let Some(window) = app.get_webview_window(LABEL) {
+                apply_acrylic_theme(&window, *theme);
+            }
+        }
         tauri::WindowEvent::CloseRequested { api, .. } => {
             api.prevent_close();
             if let Err(error) = hide_now(&app) {

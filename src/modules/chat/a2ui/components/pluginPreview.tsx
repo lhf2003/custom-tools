@@ -193,7 +193,7 @@ export function PluginPreview() {
         <button
           onClick={handleRun}
           disabled={running || !bundleCode}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-app-text-secondary border border-app-border hover:bg-app-bg-elevated/50 transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs text-app-text-secondary border border-app-border hover:bg-app-bg-hover transition-colors cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {running ? <Loader2 size={12} className="animate-spin" /> : <Play size={12} />}
           {running ? '运行中…' : '运行'}

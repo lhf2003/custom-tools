@@ -54,7 +54,7 @@ export function ConfirmDialogHost() {
         <div className="flex justify-end gap-2 mt-4">
           <button
             onClick={() => settleConfirm(false)}
-            className="px-3 py-1.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-elevated/50 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-hover transition-colors cursor-pointer"
           >
             {cancelLabel}
           </button>

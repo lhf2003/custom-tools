@@ -30,15 +30,17 @@ export function TopNavigationBar({
                                  }: TopNavigationBarProps) {
   return (
       <header
-          className="h-12 panel-glass flex items-center pl-0 pr-4 shrink-0 relative select-none"
+          className="ui-toolbar panel-glass shrink-0 relative select-none border-b border-app-border-subtle"
           data-tauri-drag-region
       >
         {/* Left: Back button - no-drag 确保按钮可点击 */}
-        <div className="flex items-center pl-3" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
+        <div className="flex items-center" style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}>
           <Tooltip content="返回主页 (Esc)" placement="bottom">
             <button
+                type="button"
+                aria-label="返回主页"
                 onClick={onBack}
-                className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-all cursor-pointer"
+                className="ui-icon-button"
             >
               <ArrowLeft className="w-4 h-4" />
             </button>
@@ -46,11 +48,11 @@ export function TopNavigationBar({
         </div>
 
         {/* Center: Flexible spacer for drag region */}
-        <div className="flex-1 h-full" />
+        <div className="flex-1 self-stretch" data-tauri-drag-region />
 
         {/* Title: absolutely centered across entire header, non-interactive */}
         <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none">
-          <h1 className="text-sm font-semibold text-app-text-primary">{title}</h1>
+          <h1 className="ui-section-title text-app-text-primary">{title}</h1>
         </div>
 
         {/* Right: Primary action + Action menu - no-drag 确保可点击 */}
@@ -59,7 +61,7 @@ export function TopNavigationBar({
             <button
               onClick={primaryAction.onClick}
               disabled={primaryAction.disabled}
-              className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-elevated/50 transition-all duration-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-app-text-secondary"
+              className="flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-hover transition-all duration-200 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed disabled:hover:bg-transparent disabled:hover:text-app-text-secondary"
             >
               {primaryAction.label}
               {primaryAction.shortcut && (

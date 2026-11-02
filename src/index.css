@@ -1,421 +1,22 @@
-/* 打包字体：HarmonyOS Sans SC（中英一体，原版 TTF，许可禁止修改字体文件）— 见 DESIGN.md Typography */
-@import './styles/fonts/harmonyos-sans-sc.css';
+@import './styles/desktop.css';
+@import './styles/theme.css';
 
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
 
-/* ============================================
-   CSS Custom Properties (Design Tokens)
-   与 tailwind.config.js 和 THEME 常量保持同步
-   ============================================ */
-:root {
-  /* 原生控件（日期选择器、滚动条）配色方案随主题切换 */
-  color-scheme: dark;
-
-  /* 背景色（2026-08-05 新灰阶：五档明度均匀拉开，相邻档 OKLCH L 差 ≥0.03，见 DESIGN.md The Even Tiers Rule） */
-  --app-bg-primary: #1e1e21;
-  --app-bg-secondary: #26262a;
-  --app-bg-tertiary: #2e2e33;
-  --app-bg-elevated: #38383e;
-  --app-bg-pressed: #45454c;
-  --app-bg-hover: rgba(82, 82, 91, 0.5);
-  --app-bg-active: rgba(82, 82, 91, 0.5);
-
-  /* 文字色 */
-  --app-text-primary: #f4f4f5;
-  --app-text-secondary: #d4d4d8;
-  --app-text-tertiary: #a1a1aa;
-  --app-text-disabled: #71717a;
-  --app-text-placeholder: #9a9aa2;  /* 实测 5.95:1 on #1e1e21 / 4.84:1 on #2e2e33，满足 WCAG AA */
-
-  /* 边框色 */
-  --app-border-default: rgba(82, 82, 91, 0.3);
-  --app-border-emphasis: rgba(82, 82, 91, 0.5);
-  --app-border-subtle: rgba(63, 63, 70, 0.5);
-
-  /* 品牌色 */
-  --app-brand-primary: #6366f1;
-  --app-brand-primary-light: #818cf8;  /* 深色表面上的选中文字，实测 5.0:1 */
-  --app-brand-secondary: #a855f7;
-  --app-brand-selected: #3b82f6;
-
-  /* 状态色 */
-  --app-status-success: #22c55e;
-  --app-status-warning: #f59e0b;
-  --app-status-warning-text: #fcd34d;  /* 深色表面上的警告文字（amber-300） */
-  --app-status-error: #ef4444;
-  --app-status-error-text: #f87171;    /* 深色表面上的错误文字（实测 ≥5.9:1） */
-  --app-status-info: #2563eb;
-  --app-status-info-deep: #1d4ed8;     /* Action Blue Deep（主按钮 hover） */
-
-  /* 状态色 RGB 三通道：供 Tailwind 透明度修饰符合成 rgb(var(--x-rgb) / alpha)，
-     与 --app-panel-rgb 同模式；与上方 hex 值必须逐一同步 */
-  --app-status-success-rgb: 34 197 94;
-  --app-status-warning-rgb: 245 158 11;
-  --app-status-warning-text-rgb: 252 211 77;
-  --app-status-error-rgb: 239 68 68;
-  --app-status-error-text-rgb: 248 113 113;
-  --app-status-info-rgb: 37 99 235;
-  --app-status-info-deep-rgb: 29 78 216;
-
-  /* 透明度变体 */
-  --app-alpha-white-5: rgba(255, 255, 255, 0.05);
-  --app-alpha-white-10: rgba(255, 255, 255, 0.10);
-  --app-alpha-white-15: rgba(255, 255, 255, 0.15);
-  --app-alpha-white-25: rgba(255, 255, 255, 0.25);
-  --app-alpha-white-50: rgba(255, 255, 255, 0.50);
-
-  /* 阴影 */
-  --app-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
-  --app-shadow-md: 0 4px 24px rgba(0, 0, 0, 0.2);
-  --app-shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.3);
-  --app-shadow-xl: 0 25px 60px rgba(0, 0, 0, 0.6);
-  --app-shadow-tooltip: 0 4px 12px rgba(0, 0, 0, 0.2);
-
-  /* Tooltip 样式变量 */
-  --tooltip-bg: #38383e;
-  --tooltip-text: #d4d4d8;
-  --tooltip-border: rgba(82, 82, 91, 0.3);
-  --tooltip-radius: 5px;
-  --tooltip-padding: 4px 8px;
-  --tooltip-font-size: 12px;
-  --tooltip-backdrop: blur(8px);
-
-  /* Scrollbar：alpha 纱层浅灰（随主题翻转），半透明叠加 = 系统原生材质观感 */
-  --scrollbar-thumb: var(--app-alpha-white-25);
-  --scrollbar-thumb-hover: var(--app-alpha-white-50);
-
-  /* Window Effect Variables */
-  --window-bg: transparent;
-  --panel-bg: rgba(30, 30, 33, 0.7);
-  --panel-border: rgba(255, 255, 255, 0.05);
-
-  /* App Panel Glass Variables（玻璃面板三变量契约）
-     启动器/聊天等玻璃窗口的面板底色：纯色主题声明 --app-panel-rgb（RGB 三通道，
-     与各自 --app-bg-primary 同值），透明度由 --app-panel-alpha 统一控制
-     （后续设置页滑杆写入，默认 0.72）。组件只消费 --app-panel-bg。
-     渐变类主题（如橘子海）不走 rgb 公式：直接覆盖 --app-panel-bg，
-     并把 --app-panel-alpha 乘进每个色标（100% = 完整主题，拉低 = 整幅淡出透桌面）。
-     与 --panel-bg 的分工：--panel-bg 是 OS 效果专用（被 mica/acrylic/blur 类重写），
-     --app-panel-* 是应用层玻璃底色，两套并存互不覆盖。 */
-  --app-panel-rgb: 30 30 33;
-  --app-panel-alpha: 0.72;
-  --app-panel-bg: rgb(var(--app-panel-rgb) / var(--app-panel-alpha));
-
-  /* 分类/图形标识色（文件类型图标、数据分类圆点；浅色换深档保对比，见 light 覆盖） */
-  --cat-purple: #c084fc;
-  --cat-red: #f87171;
-  --cat-pink: #f472b6;
-  --cat-yellow: #facc15;
-  --cat-green: #4ade80;
-  --cat-blue: #60a5fa;
-  --cat-orange: #fb923c;
-  --cat-slate: #94a3b8;
-  --cat-emerald: #34d399;
-  --cat-sky: #38bdf8;
-  --cat-indigo: #818cf8;
-  --cat-violet: #a855f7;
-  --cat-teal: #2dd4bf;
-  --cat-amber: #f59e0b;
-  --cat-zinc: #71717a;  /* 两主题同值 */
-
-  /* JSON 语法色（ClipboardDetail 内联渲染经 JSON_TOKEN_COLORS 引用；JsonTreeView 的 Tailwind 类由 light 类级覆盖对齐同值） */
-  --json-key: #7dd3fc;
-  --json-string: #6ee7b7;
-  --json-number: #fcd34d;
-  --json-boolean: #c4b5fd;
-  --json-null: #a1a1aa;
-  --json-punct: #71717a;  /* 两主题同值 */
-  --json-plain: #d4d4d8;
-}
-
-/* ============================================
-   Light Theme Tokens
-   浅色主题：与深色基座同源（zinc）明度反向映射，
-   遵守 DESIGN.md Even Tiers Rule（五档均匀拉开）。
-   通过 html[data-theme-family='light'] 切换，Tailwind 类全部走 var() 自动跟随。
-   ============================================ */
-[data-theme-family='light'] {
-  color-scheme: light;
-
-  /* 背景色五档（zinc 浅档反向映射；基座 2026-08-06 提亮为纯白，与 sidebar 档差达标 ≥0.03 OKLCH L） */
-  --app-bg-primary: #ffffff;
-  --app-bg-secondary: #f4f4f5;
-  --app-bg-tertiary: #e4e4e7;
-  --app-bg-elevated: #d4d4d8;
-  --app-bg-pressed: #a1a1aa;
-  --app-bg-hover: rgba(0, 0, 0, 0.05);
-  --app-bg-active: rgba(0, 0, 0, 0.08);
-
-  /* 文字色（zinc-900/700/600/400） */
-  --app-text-primary: #18181b;
-  --app-text-secondary: #3f3f46;
-  --app-text-tertiary: #52525b;
-  --app-text-disabled: #a1a1aa;
-  --app-text-placeholder: #65656e;  /* 实测 5.77:1 on #ffffff / 4.55:1 on #e4e4e7，双达标（原 #71717a 在 Card 上仅 3.81:1） */
-
-  /* 边框色（黑色低透明度） */
-  --app-border-default: rgba(0, 0, 0, 0.10);
-  --app-border-emphasis: rgba(0, 0, 0, 0.16);
-  --app-border-subtle: rgba(0, 0, 0, 0.06);
-
-  /* 品牌色：primary 不变；primary-light（选中文字）换深档 indigo-600，白底实测 ≥6.6:1 */
-  --app-brand-primary: #6366f1;
-  --app-brand-primary-light: #4f46e5;
-  --app-brand-secondary: #a855f7;
-  --app-brand-selected: #2563eb;
-
-  /* 状态色：功能色换深档保证浅底对比；error-text/warning-text 换深档 */
-  --app-status-success: #16a34a;
-  --app-status-warning: #d97706;
-  --app-status-warning-text: #b45309;
-  --app-status-error: #dc2626;
-  --app-status-error-text: #dc2626;
-  --app-status-info: #2563eb;
-  --app-status-info-deep: #1e40af;
-
-  /* 状态色 RGB 三通道：与上方 hex 值逐一同步 */
-  --app-status-success-rgb: 22 163 74;
-  --app-status-warning-rgb: 217 119 6;
-  --app-status-warning-text-rgb: 180 83 9;
-  --app-status-error-rgb: 220 38 38;
-  --app-status-error-text-rgb: 220 38 38;
-  --app-status-info-rgb: 37 99 235;
-  --app-status-info-deep-rgb: 30 64 175;
-
-  /* 透明度变体：浅色表面用黑色叠加系（变量名保持 white 前缀，值语义为叠加层） */
-  --app-alpha-white-5: rgba(0, 0, 0, 0.05);
-  --app-alpha-white-10: rgba(0, 0, 0, 0.08);
-  --app-alpha-white-15: rgba(0, 0, 0, 0.12);
-  --app-alpha-white-25: rgba(0, 0, 0, 0.20);
-  --app-alpha-white-50: rgba(0, 0, 0, 0.45);
-
-  /* 阴影：浅色背景下阴影可见度更高，alpha 微降防脏 */
-  --app-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
-  --app-shadow-md: 0 4px 24px rgba(0, 0, 0, 0.10);
-  --app-shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.12);
-  --app-shadow-xl: 0 25px 60px rgba(0, 0, 0, 0.20);
-  --app-shadow-tooltip: 0 4px 12px rgba(0, 0, 0, 0.08);
-
-  /* Tooltip */
-  --tooltip-bg: #f4f4f5;
-  --tooltip-text: #18181b;
-  --tooltip-border: rgba(0, 0, 0, 0.10);
-
-  /* Window Effect：面板底色换浅色半透明、边框换黑系 */
-  --window-bg: transparent;
-  --panel-bg: rgba(255, 255, 255, 0.72);
-  --panel-border: rgba(0, 0, 0, 0.08);
-
-  /* 玻璃面板基底：纯白（同 --app-bg-primary），alpha 走全局 --app-panel-alpha */
-  --app-panel-rgb: 255 255 255;
-
-  /* 分类/图形标识色：浅底换深档（≥3:1 图形对比） */
-  --cat-purple: #9333ea;
-  --cat-red: #dc2626;
-  --cat-pink: #db2777;
-  --cat-yellow: #ca8a04;
-  --cat-green: #16a34a;
-  --cat-blue: #2563eb;
-  --cat-orange: #ea580c;
-  --cat-slate: #64748b;
-  --cat-emerald: #059669;
-  --cat-sky: #0284c7;
-  --cat-indigo: #4f46e5;
-  --cat-violet: #9333ea;
-  --cat-teal: #0d9488;
-  --cat-amber: #d97706;
-
-  /* JSON 语法色：浅底换深档（文字 ≥4.5:1） */
-  --json-key: #0284c7;
-  --json-string: #059669;
-  --json-number: #d97706;
-  --json-boolean: #7c3aed;
-  --json-null: #71717a;
-  --json-plain: #3f3f46;
-}
-
-/* ============================================
-   Orange Sea Theme Tokens（data-theme='orange-sea'，深色族）
-   橘子海：暮色氛围的深色族变体——青相深色表面浮在
-   烟熏棕橙→深海青绿的海面渐变上，品牌橘点睛。
-   未列出的变量（阴影、白纱、--cat-*、--json-*）继承 :root。
-   ============================================ */
-[data-theme='orange-sea'] {
-  /* 表面五档：青相深色，档差节奏同深色族（1.10→1.14→1.18→1.24） */
-  --app-bg-primary: #1a2024;
-  --app-bg-secondary: #21282c;
-  --app-bg-tertiary: #2a3236;
-  --app-bg-elevated: #343d42;
-  --app-bg-pressed: #414b51;
-  --app-bg-hover: rgba(255, 255, 255, 0.07);
-  --app-bg-active: rgba(255, 255, 255, 0.10);
-
-  /* 墨阶：暖白纸 → 青灰尾（暮色的暖与海水的冷在文字层中和） */
-  --app-text-primary: #f5f2eb;
-  --app-text-secondary: #dbd8cf;
-  --app-text-tertiary: #a9ada7;
-  --app-text-disabled: #71766f;
-  --app-text-placeholder: #949a92;  /* 实测 5.72:1 on primary / 4.54:1 on tertiary */
-
-  /* 边框：白纱系 */
-  --app-border-default: rgba(255, 255, 255, 0.10);
-  --app-border-emphasis: rgba(255, 255, 255, 0.16);
-  --app-border-subtle: rgba(255, 255, 255, 0.06);
-
-  /* 品牌：橘子点睛 + 海青辅助 */
-  --app-brand-primary: #fb8432;
-  --app-brand-primary-light: #fdae6c;  /* 选中文字亮橘，对比度 ≈9:1 on primary */
-  --app-brand-secondary: #2dd4bf;
-  --app-brand-selected: #fb8432;
-
-  /* 状态色：沿用深色族；info 换深橘实体底（白字 5.18:1 达标） */
-  --app-status-info: #c2410c;
-  --app-status-info-deep: #9a3412;
-
-  /* 状态色 RGB 三通道：仅本主题覆盖的 info/info-deep 需要声明，其余继承 :root */
-  --app-status-info-rgb: 194 65 12;
-  --app-status-info-deep-rgb: 154 52 18;
-
-  /* Tooltip */
-  --tooltip-bg: #343d42;
-  --tooltip-text: #dbd8cf;
-  --tooltip-border: rgba(255, 255, 255, 0.10);
-
-  /* Window：自绘海面渐变（body 承担），面板为青相深色玻璃 */
-  --panel-bg: rgba(26, 32, 36, 0.72);
-  --panel-border: rgba(255, 255, 255, 0.08);
-
-  /* 玻璃面板：海面渐变即主题本体，不走纯色 rgb 公式——直接覆盖 --app-panel-bg，
-     全部色标乘以 --app-panel-alpha：100% = 完整不透明海面，拉低 = 整幅淡出透桌面
-     （与深浅主题同一滑杆语义）。逐层 fixed：导航栏/内容区等多面板共享同一视口渐变，
-     接缝处连续。--app-panel-rgb 仅作文档保留（覆盖后不再参与计算） */
-  --app-panel-rgb: 26 32 36;
-  --app-panel-bg:
-    radial-gradient(140% 120% at 50% 45%, transparent 56%, rgb(10 13 15 / calc(0.30 * var(--app-panel-alpha))) 100%) fixed,
-    radial-gradient(120% 90% at 50% -12%, rgb(240 120 52 / calc(0.32 * var(--app-panel-alpha))), transparent 55%) fixed,
-    radial-gradient(130% 100% at 50% 118%, rgb(46 130 148 / calc(0.34 * var(--app-panel-alpha))), transparent 62%) fixed,
-    linear-gradient(180deg, rgb(85 53 33 / var(--app-panel-alpha)) 0%, rgb(56 73 68 / var(--app-panel-alpha)) 46%, rgb(35 76 89 / var(--app-panel-alpha)) 100%) fixed;
-}
-
-/* 海面渐变：烟熏棕橙（天）→ 深海青绿（海），雾状光晕 + 轻暗角。
-   橘子海主题放弃 OS 材质透明穿透，暮色海面由 --app-panel-bg 承担（见上方主题块），
-   不再画在 body——画在 body 会被 100% 不透明度的面板盖死（主题"消失"），
-   且滑杆语义颠倒（拉低反而显主题）。勿在 body 重挂渐变。 */
-
-/* ============================================
-   Window Effect Fallback Styles
-   当 OS 级窗口效果（Mica/Acrylic/Blur）不可用时，
-   这些 CSS 样式提供视觉上的兜底方案
-   ============================================ */
-
-/* 兜底样式：纯 CSS 毛玻璃效果
-   适用于：所有 Windows 版本，当 OS 级效果失败时 */
-.css-glass-fallback {
-  background: rgba(24, 24, 27, 0.95) !important;
-  background: linear-gradient(
-    135deg,
-    rgba(30, 30, 33, 0.98) 0%,
-    rgba(24, 24, 27, 0.95) 100%
-  ) !important;
-}
-
-/* 主动画层 - 用于 OS 效果正常时 */
-.os-effect-active .glass-container {
-  background: transparent !important;
-}
-
-/* 兜底模式 - 用于 OS 效果失败时 */
-.css-fallback-active .glass-container {
-  background: rgba(24, 24, 27, 0.95) !important;
-  backdrop-filter: none !important;
-}
-
-/* Mica 效果专用样式 - Windows 11 */
-.mica-active {
-  --window-bg: transparent;
-  --panel-bg: var(--app-alpha-white-5);
-  --panel-border: rgba(255, 255, 255, 0.06);
-}
-
-/* Acrylic 效果专用样式 - Windows 10 */
-.acrylic-active {
-  --window-bg: transparent;
-  --panel-bg: rgba(30, 30, 33, 0.6);
-  --panel-border: rgba(255, 255, 255, 0.08);
-}
-
-/* Blur 效果专用样式 */
-.blur-active {
-  --window-bg: transparent;
-  --panel-bg: rgba(30, 30, 33, 0.7);
-  --panel-border: rgba(255, 255, 255, 0.05);
-}
-
-/* CSS 兜底专用样式 */
-.no-effect-active {
-  --window-bg: rgba(24, 24, 27, 0.95);
-  --panel-bg: var(--app-bg-primary);
-  --panel-border: var(--app-border-default);
-}
-
-/* 应用 CSS 变量 */
-.glass-panel-adaptive {
-  background: var(--panel-bg, rgba(30, 30, 33, 0.7));
-  border: 1px solid var(--panel-border, rgba(255, 255, 255, 0.05));
-  border-radius: 12px;
-}
-
-/* 玻璃面板（启动器/聊天等窗口根容器）：
-   底色 = 主题基底 × 全局透明度（--app-panel-alpha）；纯色主题声明 --app-panel-rgb，
-   渐变主题（橘子海）直接覆盖 --app-panel-bg 并把 alpha 乘进色标。 */
+/* 主窗口的 Acrylic 由 DWM 绘制；深浅外观保持透明，橘子海保留主题渐变。 */
 .panel-glass {
-  background: var(--app-panel-bg, rgba(30, 30, 33, 0.72));
+  background: var(--app-material-bg);
 }
 
-/* 浮窗面板（划词翻译 toast 等小窗根容器）：与 panel-glass 同底色，但剥掉
+/* 浮窗面板（划词翻译 toast 等小窗根容器）：未使用原生材质，保留主题底色，但剥掉
    fixed 定位——WebView2 透明窗口下 fixed 背景走独立合成路径，会绕过
    border-radius 裁切，四角露出矩形角块。小窗只有单面板，无跨面板接缝
    需求，scroll（元素盒定位）即可。 */
 .panel-glass-toast {
   background: var(--app-panel-bg, rgba(30, 30, 33, 0.72));
   background-attachment: scroll;
-}
-
-/* ============================================
-   Light Theme Window Effect Overrides
-   浅色主题下 OS 效果类样式的硬编码深色值覆盖
-   ============================================ */
-
-/* 纯 CSS 毛玻璃兜底：浅色渐变 */
-[data-theme-family='light'] .css-glass-fallback {
-  background: rgba(255, 255, 255, 0.95) !important;
-  background: linear-gradient(
-    135deg,
-    rgba(255, 255, 255, 0.98) 0%,
-    rgba(244, 244, 245, 0.95) 100%
-  ) !important;
-}
-
-/* Mica/Acrylic/Blur 的 --panel-bg 硬编码值 → 浅色半透明；边框换黑系 */
-[data-theme-family='light'] .mica-active {
-  --panel-bg: var(--app-alpha-white-5);
-  --panel-border: rgba(0, 0, 0, 0.08);
-}
-
-[data-theme-family='light'] .acrylic-active {
-  --panel-bg: rgba(255, 255, 255, 0.6);
-  --panel-border: rgba(0, 0, 0, 0.08);
-}
-
-[data-theme-family='light'] .blur-active {
-  --panel-bg: rgba(255, 255, 255, 0.72);
-  --panel-border: rgba(0, 0, 0, 0.08);
-}
-
-[data-theme-family='light'] .no-effect-active {
-  --window-bg: rgba(255, 255, 255, 0.95);
 }
 
 /* ============================================
@@ -842,9 +443,7 @@ html, body, #root {
 }
 
 body {
-  /* 打包字体优先，系统字体兜底：HarmonyOS Sans SC 中英一体（见 DESIGN.md Typography） */
-  font-family: 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont,
-               'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--ui-font);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   background: transparent !important;
@@ -973,16 +572,73 @@ input[type='range']:active + .range-readout {
   background: rgba(59, 130, 246, 0.5);
 }
 
-/* Input focus reset */
-input:focus {
-  outline: none;
+/* Shared Fluent content controls. Native DWM owns the top-level window edge. */
+@layer components {
+.app-window { border-radius: 0; }
+
+.ui-toolbar {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 8px 12px;
+}
+.ui-section-title { font-size: 13px; line-height: 1.5; font-weight: 600; }
+.ui-search-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 34px;
+  min-width: 0;
+  padding: 0 10px;
+  border: 1px solid var(--app-border-default);
+  border-bottom-color: var(--app-border-emphasis);
+  border-radius: var(--ui-control-radius);
+  background: var(--app-alpha-white-5);
+  color: var(--app-text-secondary);
+  transition: border-color var(--ui-duration) var(--ui-ease), background-color var(--ui-duration) var(--ui-ease);
+}
+.ui-search-field:focus-within {
+  border-bottom-color: var(--ui-focus);
+  box-shadow: inset 0 -1px 0 var(--ui-focus);
+  background: var(--app-bg-secondary);
+}
+.ui-search-field input {
+  min-width: 0;
+  width: 100%;
+  min-height: 32px;
+  border: 0;
+  background: transparent;
+  color: var(--app-text-primary);
+  font-size: 13px;
+}
+.ui-search-field :is(input, textarea):focus-visible { outline: none; }
+.ui-icon-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: var(--ui-control-height);
+  height: var(--ui-control-height);
+  border-radius: var(--ui-control-radius);
+  color: var(--app-text-tertiary);
+  transition: color var(--ui-duration) var(--ui-ease), background-color var(--ui-duration) var(--ui-ease);
+}
+.ui-icon-button:where(:hover:not(:disabled)) { background: var(--app-bg-hover); color: var(--app-text-primary); }
+.ui-icon-button:where(:active:not(:disabled)) { background: var(--app-bg-active); }
+.ui-icon-button:disabled { opacity: .45; cursor: default; }
+
 }
 
-/* 键盘焦点可见：按钮类元素使用 Action Blue 焦点环
-   （搜索框为无框设计，焦点由存在本身表达，故仅覆盖按钮/链接） */
-button:focus-visible,
-[role="button"]:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--app-status-info);
-  outline-offset: 1px;
+/* Form and tree focus must remain visible even when a utility clears outline. */
+:is(button, a, input, textarea, select, [role='button'], [role='treeitem']):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+.ui-search-field :is(input, textarea):focus-visible { outline: none; }
+
+@media (forced-colors: active) {
+  .ui-search-field { border-color: ButtonText; }
+  .ui-search-field:focus-within { outline: 2px solid Highlight; }
 }

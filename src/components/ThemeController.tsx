@@ -12,7 +12,7 @@ export const PANEL_ALPHA_CACHE_KEY = 'flowhub-panel-alpha';
 
 /**
  * 主题注册表：具体主题 → 明暗族。新增主题在此登记一行，
- * 并把对应 token 块写进 index.css（[data-theme='<id>']）——纯色主题必须声明
+ * 并把对应 token 块写进 styles/theme.css（[data-theme='<id>']）——纯色主题必须声明
  * --app-panel-rgb（漏声明会静默继承 :root 深色值，浅色族主题面板变深色）；
  * 渐变类主题（如橘子海）则直接覆盖 --app-panel-bg 并把 --app-panel-alpha 乘进色标。
  * 浅色族的类级覆盖全部挂 [data-theme-family='light']，深色族主题零改动继承。
@@ -51,7 +51,7 @@ function applyTheme(mode: string): void {
  * - 应用的同时把模式写入 localStorage，供 index.html 内联脚本在下一次启动的
  *   React 挂载前预读，消除首帧闪屏
  * - theme=system 时监听系统主题变化实时跟随；固定模式移除监听
- * - 面板背景不透明度（panel_alpha）写入 --app-panel-alpha，玻璃面板即时跟随
+ * - panel_alpha 写入 --app-panel-alpha，橘子海与提示浮窗即时跟随；深浅原生材质保持透明
  */
 export function ThemeController() {
   const theme = useSettingsStore((s) => s.theme);

@@ -25,10 +25,10 @@ colors:
   scrim-white-5: "#ffffff0d"
   scrim-white-10: "#ffffff1a"
   light-surface-base: "#ffffff"
-  light-surface-sidebar: "#f4f4f5"
-  light-surface-card: "#e4e4e7"
-  light-surface-elevated: "#d4d4d8"
-  light-surface-pressed: "#a1a1aa"
+  light-surface-sidebar: "#f3f3f5"
+  light-surface-card: "#f9f9fb"
+  light-surface-elevated: "#ffffff"
+  light-surface-pressed: "#e4e4e7"
   light-ink-primary: "#18181b"
   light-ink-secondary: "#3f3f46"
   light-ink-tertiary: "#52525b"
@@ -36,8 +36,8 @@ colors:
   light-ink-placeholder: "#65656e"
   light-signal-indigo: "#6366f1"
   light-signal-indigo-light: "#4f46e5"
-  light-status-success: "#16a34a"
-  light-status-warning: "#d97706"
+  light-status-success: "#166534"
+  light-status-warning: "#92400e"
   light-status-error: "#dc2626"
   light-scrim-black-5: "#0000000d"
   light-scrim-black-10: "#0000001a"
@@ -75,23 +75,28 @@ colors:
   sea-sky-mid: "#33403c"
   sea-sky-bottom: "#1b3a45"
 typography:
+  workbench-system:
+    fontFamily: "'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif"
+    fontSize: "12px"
+    fontWeight: 400
+    lineHeight: 1.6
   display:
-    fontFamily: "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+    fontFamily: "'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif"
     fontSize: "18px"
     fontWeight: 400
     lineHeight: 1.4
   title:
-    fontFamily: "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+    fontFamily: "'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif"
     fontSize: "14px"
     fontWeight: 600
     lineHeight: 1.4
   body:
-    fontFamily: "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+    fontFamily: "'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif"
     fontSize: "14px"
     fontWeight: 400
     lineHeight: 1.6
   label:
-    fontFamily: "'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif"
+    fontFamily: "'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif"
     fontSize: "12px"
     fontWeight: 400
     lineHeight: 1.3
@@ -137,12 +142,60 @@ components:
     rounded: "5px"
     padding: "4px 8px"
   panel-glass:
-    backgroundColor: "#1e1e21b3"
-    rounded: "{rounded.lg}"
+    backgroundColor: "transparent"
+    rounded: "system"
   panel-glass-light:
-    backgroundColor: "#ffffffb8"
-    rounded: "{rounded.lg}"
+    backgroundColor: "transparent"
+    rounded: "system"
 ---
+
+## 已批准的原生 Fluent 方向（2026-11-02）
+
+用户已确认：工作台改用 **Mica**，启动器保留 **Acrylic**，统一系统字体、间距和控件，并保留深色专注与暖色便签。本节取代 2026-10-25 工作台方向中有关 Acrylic、20px 外圆角及双字体的规定；其他已批准业务与任务栏行为保留。
+
+- **窗口职责**：Windows 绘制原生材质与外轮廓。用户再次确认原生材质优先：工作台 Mica、启动器与系统监控 Acrylic；深浅主题的 WebView 整窗背景保持透明（`--app-material-bg`），不叠加整窗 CSS blur、色罩、边框或自绘圆角。普通卡片使用 `--app-material-surface`（深色白色5%、浅色白色50%），避免高不透明度多层叠加遮住材质。橘子海仍使用主题渐变，专注与暖便签保留特色。DWM ROUND 是系统偏好，不承诺固定像素半径。当前原生 `shadow(false)` 保留。
+- **统一字体**：`Segoe UI Variable`、`Segoe UI`、`Microsoft YaHei UI`、sans-serif。共享定义在 `src/styles/desktop.css`。正文 13–14px、辅助文字 11–12px、分区标题 13px/600，搜索框 18px。专注数字例外为 44px/tabular-nums。编辑器正文与导出使用同一系统字体，代码保持等宽字体。
+- **控件**：图标按钮 32×32px，普通工具栏最小 48px，控件圆角 6px、分区圆角 8px；页内边距 16–20px，分区间距 16px。共用 `ui-toolbar`、`ui-search-field`、`ui-icon-button`、`ui-section-title`，允许场景所需的紧凑变体。
+- **工作台**：保持上层中转站/待办，下层专注/随手记/最近应用；Mica 明暗与外观设置同步；深色使用深灰表面和亮色文字，浅色使用半透明白色表面和石墨文字。专注保持 `#29323d`；暖色便签浅色为 `#f7efd8`，深色为 `#3c3525`，文字同步适配。不铺模拟壁纸，不使用常驻外投影堆叠层级。
+- **主题**：主窗继续支持深色、浅色、橘子海和跟随系统。工作台、系统监控与主窗共用外观设置和 `src/styles/theme.css`；独立窗口使用 `WindowAppearanceController`，首次打开读取保存值，外观切换即时同步，跟随系统模式响应系统变化。三窗原生材质的明暗也同步设置。监控常规面板与紧凑悬浮均不叠深浅整窗色罩，硬件图表、传感器、输入框和异常状态同步适配。不透明度设置仅影响橘子海和未使用原生材质的提示浮窗，用户保存值不被自动改写。此前固定浅色以及高不透明度色罩遮挡原生材质均已按用户反馈纠正。
+- **状态**：hover 与 selected 分开；普通说明/时间使用 tertiary，disabled 只用于不可用控件。浅色 success `#166534`、warning `#92400e` 可用于小字，色值和 RGB token 同步。对比度仍须按实际叠加背景检查。
+- **交互**：按钮、表单和树节点必须有可见焦点；组合搜索框用 focus-within 底边表达焦点。Tooltip 不代替 accessible name，开关名称必须包含设置项。减少动态效果时统一关闭位移/缩放及平滑滚动。
+- **验证边界**：浏览器只验证内容、主题、响应式和键盘；原生材质、外缘与任务栏必须在 Windows 真窗口验证。保留原入口的 236/144/36px 三档、上下任务栏定位和空间不足隐藏策略。
+
+## Acrylic / Mica 材质规范
+
+本节是窗口材质的现行规范，优先于后文历史的玻璃面板底色、整窗圆角和透明度描述。
+
+| 窗口 | 原生材质 | DWM 类型 | 深浅主题内容底层 |
+| --- | --- | --- | --- |
+| 启动器及主窗口 | Desktop Acrylic | `DWMSBT_TRANSIENTWINDOW`（3） | 透明 |
+| 工作台 | Mica | `DWMSBT_MAINWINDOW`（2） | 透明 |
+| 系统监控（普通、紧凑） | Desktop Acrylic | `DWMSBT_TRANSIENTWINDOW`（3） | 透明 |
+| 未配置原生材质的提示浮窗 | CSS 主题表面 | 不冒充原生材质 | `--app-panel-bg` |
+
+### 绘制职责与透明度
+
+- Rust 为窗口设置原生材质，WebView 与 `html/body/#root` 保持透明；深浅主题的窗口根面板统一消费 `--app-material-bg: transparent`。
+- 普通内容卡片消费 `--app-material-surface`：深色为白色5%，浅色为白色50%。禁止在其下叠高不透明度整窗底色；90%窗底再叠90%卡片会遮挡99%的底层材质。
+- 不用 CSS blur、模拟壁纸、外投影或自绘整窗圆角冒充原生材质。系统外缘由 DWM 管理；按钮、输入框与内部卡片仍使用组件圆角。
+- 橘子海保留 `--app-panel-bg` 渐变，专注和暖便签保留专属配色。`panel_alpha` 仅调整橘子海及未配置原生材质的提示浮窗，不遮盖深浅主题的原生背景，不自动改写用户保存值。
+- 输入框、对话框可使用局部实色保证阅读与操作对比度；必须检查实际合成背景上的文字和焦点可见性。
+
+### 主题与生命周期
+
+- 窗口首次创建读取已保存外观；深色及橘子海使用原生深色，浅色使用原生浅色，跟随系统使用系统偏好。切换、恢复默认和系统主题变化都同步原生材质与网页主题。
+- 主题 CSS 位于 `src/styles/theme.css`；独立窗口复用 `WindowAppearanceController`，原生映射复用 `window_theme.rs`。不得为单个窗口新增独立主题表。
+- 现代 Windows 的系统 Acrylic 不依赖传入的 tint 参数调整明暗，不能把修改 tint 当作原生主题同步。材质请求后回读 DWM 类型和明暗属性；失败或不一致记录告警，不以库返回成功代替验证。
+- 不新增未经用户要求的兼容分支或备用材质。Mica 取桌面壁纸与主题形成不透明基底；Acrylic 使用背景模糊，两者不能按同一种透视效果验收。失焦、系统关闭透明效果等状态可能让材质显示为纯色。
+
+### 验收要求
+
+1. 浏览器检查主题、布局及透明度契约：深浅整窗 alpha 为0、卡片使用轻透明表面，橘子海渐变保留；这些检查不证明原生效果。
+2. 在实际运行的 Windows 二进制上回读 DWM 属性，核对三个窗口类型3/2/3与当前主题；属性正确仍不等于最终像素正确。
+3. 真窗口分别检查激活/失焦、深浅/跟随系统、监控普通/紧凑、外缘及不同DPI。Acrylic 检查背景模糊，Mica 检查壁纸着色与表面层次，不要求透出后方应用内容。
+4. 保存真实窗口证据，注明运行版本、系统透明效果和焦点状态；浏览器截图必须明确标注。当前内容层及DWM配置检查已通过，真实材质视觉验收尚未完成，不得标记为通过。
+
+参考：[Microsoft Acrylic](https://learn.microsoft.com/en-us/windows/apps/design/style/acrylic)、[Microsoft Mica](https://learn.microsoft.com/en-us/windows/apps/design/style/mica)、[DWM_SYSTEMBACKDROP_TYPE](https://learn.microsoft.com/en-us/windows/win32/api/dwmapi/ne-dwmapi-dwm_systembackdrop_type)。
 
 # Design System: FlowHub
 
@@ -154,11 +207,11 @@ components:
 
 这套系统是深色单色的：zinc 灰阶构成连续的表面，品牌色只做点睛。灰阶保持中性无色相，层次完全靠明度差建立——五档表面的明度均匀拉开，面板从背景中"浮出"而非"贴上"。它明确拒绝 SaaS 营销风的大标题大圆角、AI 花哨感的渐变与霓虹、企业后台感的控件堆叠、卡片套卡片的层级滥用，以及游戏外设软件式的灯效堆砌。层级靠字重、字号、间距与灰阶建立；边框和阴影是最后手段。
 
-2026-08-06 起支持浅色主题（设置 → 通用 → 外观，跟随系统/深色/浅色三档）。浅色不是独立设计，而是深色系统的**明度镜像**：同一 zinc 色系、同一 Even Tiers 档差、同一层级哲学，方向相反。切换由 CSS 变量驱动（`[data-theme='light']` 覆盖 `--app-*`，Tailwind 类与 THEME 常量全部走 var() 自动跟随），token 命名保持语义一致（surface/ink/scrim 同义，值反向）。
+2026-08-06 起支持浅色主题（设置 → 通用 → 外观，跟随系统/深色/浅色三档）。2026-11-02 起浅色采用 Fluent 表面层次：导航稍沉，内容与浮层明亮；与深色保持语义角色一致，不再机械镜像五档明度。切换由 CSS 变量驱动（`[data-theme='light']` 覆盖 `--app-*`，Tailwind 类与 THEME 常量全部走 var() 自动跟随），token 命名保持语义一致（surface/ink/scrim 同义，值反向）。
 
 **Key Characteristics:**
 - 深色一体表面（#1e1e21 基座），五档表面明度均匀拉开（相邻档差 ≥0.03 OKLCH L）
-- 浅色主题为同系镜像（#ffffff 基座，五档反向拉开），禁止引入新色相
+- 浅色采用 #f3f3f5 导航、#f9f9fb 内容控件和 #ffffff 浮层，交互状态使用黑色纱层
 - OS 窗口材质（Mica/Acrylic/Blur）即分层的第一手段
 - Signal Indigo 点睛，面积 ≤10%
 - 无营销级大字号；最大字级是 18px 搜索框
@@ -234,7 +287,7 @@ components:
 
 **The Zinc Monolith Rule.** 背景分层只允许在 zinc 灰阶内上下浮动一档（base → sidebar → card → elevated）。禁止引入灰阶以外的表面色；需要"更亮"时用白色纱层（Scrim White 5/10），不是新颜色。
 
-**The Even Tiers Rule.** 相邻表面档的明度差必须可感知（OKLCH L 差 ≥0.03）。档位挤在一起的灰阶等于没有分层——如果要眯眼才能分清 sidebar 和 base，该做的是拉开档差，不是加边框。
+**The Even Tiers Rule（深色）.** 相邻表面档的明度差必须可感知（OKLCH L 差 ≥0.03）。档位挤在一起的灰阶等于没有分层——如果要眯眼才能分清 sidebar 和 base，该做的是拉开档差，不是加边框。
 
 **The Mirror Rule.** 浅色主题是深色系统的明度镜像：同 zinc 色系、同档差、同语义，方向相反。禁止为浅色引入深色系统没有的新色相或新表面色；浅色无法表达时，回到深色找对应物，而不是发明。
 
@@ -244,11 +297,11 @@ components:
 
 ## 3. Typography
 
-**Display Font:** 打包字体 HarmonyOS Sans SC（中英一体；回退 -apple-system / Segoe UI / PingFang SC / Microsoft YaHei）
-**Body Font:** 同一字体栈
-**Label/Mono Font:** 无独立等宽字体（代码场景由 Markdown 编辑器内部处理）
+**Display / Body Font:** 全窗口共用系统字体 `Segoe UI Variable / Segoe UI / Microsoft YaHei UI / sans-serif`。字体、焦点和基本尺寸由 `src/styles/desktop.css` 维护，避免工作台与主窗产生两套视觉语言。
 
-**Character:** 单一字族、字重与字号拉开层级。中英同源设计：拉丁与中文同属 HarmonyOS Sans 家族，混排无接缝（2026-08-06 决定，替代 2026-08-04 的 Inter + Noto Sans SC 拼装方案——拼装存在拉丁/中文笔画灰度差，一体家族从根上消除）。字重映射 400→Regular、500→Medium、600/700→Bold（该家族无 Semibold，标题档由 Bold 承担）。字体随应用打包为**原版 TTF**（Regular/Medium/Bold 三档共约 24MB）：华为 HarmonyOS Sans Fonts License 禁止修改字体文件，故不转 woff2、不子集化，许可文本随包附带（`src/styles/fonts/harmonyos-sans-LICENSE.txt`），关于页含使用声明。无网络加载，跨机器字形一致。
+**Label/Mono Font:** 标签使用系统字体；代码场景使用编辑器已有等宽栈。
+
+**Character:** 字重使用 400 / 500 / 600，不用合成粗体。无需网络字体或加载打包字体来完成窗口首次呈现。历史 HarmonyOS 字体文件保留在资源目录，本轮不做资产清理。
 
 ### Hierarchy
 - **Display** (400, 18px, 1.4): 唯一职责是启动器搜索框。它是全应用最大的字级——这是工具，不是落地页。
@@ -257,7 +310,7 @@ components:
 - **Label** (400, 12px, 1.3): 辅助标签、网格项名称、次级操作。最小用到 10px 仅限聊天 mode 标签等微标识，且必须配 600 字重。
 
 ### Named Rules
-**The System Stack Rule.** 字体只允许来自两条路径：随应用打包的 TTF（HarmonyOS Sans SC），或系统字体回退链。禁止从网络加载字体——打包字体是静态资源，成本在安装时支付、不在唤起时支付，与"唤起速度优先"不冲突；回退链保证未覆盖字形（全量 emoji 等）仍由系统兜底。
+**The System Stack Rule.** UI 与正文统一采用系统字体，代码采用等宽字体。导出文字使用同一栈；不引入远程字体请求。
 
 **The 18px Ceiling Rule.** 界面文字上限 18px。需要更强层级时，用字重（400→600）与灰阶（Tertiary→Primary）解决，不是放大字号。
 
@@ -283,7 +336,7 @@ components:
 组件整体手感：**精致而克制**。反馈明确（hover 必有响应、时长 ≤200ms），但绝不炫技——没有弹性曲线、没有炫目粒子，细节打磨体现在圆角一致、焦点可见、字距得当。
 
 ### Buttons
-- **Shape:** 统一 8px 圆角（rounded-md）；图标按钮同形等边（w-7~w-9 方形或圆形 profile 按钮）。
+- **Shape:** 统一 6px 控件圆角（rounded-md）；图标按钮同形等边（w-7~w-9 方形或圆形 profile 按钮）。
 - **Primary:** Action Blue 底 + 白字，padding 8px 16px，hover 加深至 Action Blue Deep。每屏至多一个 Primary。
 - **Ghost:** 透明底 + Ink Tertiary 字，hover 铺 Scrim White 10 底并提亮至 Ink Primary。工具栏、次级操作的默认形态。
 - **Hover / Focus:** 全部 200ms 内完成的色彩过渡；键盘焦点必须有可见焦点态，不得依赖 outline: none 后无替代。

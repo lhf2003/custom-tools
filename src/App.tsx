@@ -310,6 +310,29 @@ function App() {
     };
   }, []);
 
+  // 工作台与快捷搜索是独立窗口：只在明确请求搜索时回到 launcher。
+  useEffect(() => {
+    const listeners = [
+      listen('launcher:show', () => {
+        useAppStore.getState().setSearchQuery('');
+        setActiveView('launcher');
+        window.dispatchEvent(new Event('launcher:focus'));
+      }),
+      listen<string>('workbench:open-view', ({ payload }) => {
+        if (isShellView(payload)) {
+          setActiveView(payload);
+        } else if (isPluginView(payload) && isBuiltInPluginEnabled(payload)) {
+          useAppStore.getState().openPluginView(payload);
+        }
+      }),
+    ];
+    return () => {
+      listeners.forEach((listener) => {
+        void listener.then((unlisten) => unlisten()).catch(console.error);
+      });
+    };
+  }, [setActiveView]);
+
   // Handle back navigation
   const handleBack = useCallback(() => {
     setActiveView('launcher');
@@ -377,7 +400,7 @@ function App() {
 
   return (
     <div
-      className="w-full h-full flex flex-col relative select-none selection:bg-blue-500/30 rounded-lg overflow-hidden bg-transparent"
+      className="app-window w-full h-full flex flex-col relative select-none selection:bg-blue-500/30 overflow-hidden bg-transparent"
     >
       {/* 主题与窗口不透明度应用（无渲染） */}
       <ThemeController />

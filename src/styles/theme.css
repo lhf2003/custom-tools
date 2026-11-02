@@ -1,0 +1,298 @@
+/* ============================================
+   CSS Custom Properties (Design Tokens)
+   主窗口、工作台与系统监控共用；与 tailwind.config.js 和 THEME 常量保持同步
+   ============================================ */
+:root {
+  /* 原生控件（日期选择器、滚动条）配色方案随主题切换 */
+  color-scheme: dark;
+  --ui-focus: #93b4ff;
+
+  /* 背景色（2026-08-05 新灰阶：五档明度均匀拉开，相邻档 OKLCH L 差 ≥0.03，见 DESIGN.md The Even Tiers Rule） */
+  --app-bg-primary: #1e1e21;
+  --app-bg-secondary: #26262a;
+  --app-bg-tertiary: #2e2e33;
+  --app-bg-elevated: #38383e;
+  --app-bg-pressed: #45454c;
+  --app-bg-hover: rgba(255, 255, 255, 0.06);
+  --app-bg-active: rgba(255, 255, 255, 0.11);
+
+  /* 文字色 */
+  --app-text-primary: #f4f4f5;
+  --app-text-secondary: #d4d4d8;
+  --app-text-tertiary: #a1a1aa;
+  --app-text-disabled: #71717a;
+  --app-text-placeholder: #9a9aa2;  /* 实测 5.95:1 on #1e1e21 / 4.84:1 on #2e2e33，满足 WCAG AA */
+
+  /* 边框色 */
+  --app-border-default: rgba(82, 82, 91, 0.3);
+  --app-border-emphasis: rgba(82, 82, 91, 0.5);
+  --app-border-subtle: rgba(63, 63, 70, 0.5);
+
+  /* 品牌色 */
+  --app-brand-primary: #6366f1;
+  --app-brand-primary-light: #818cf8;  /* 深色表面上的选中文字，实测 5.0:1 */
+  --app-brand-secondary: #a855f7;
+  --app-brand-selected: #3b82f6;
+
+  /* 状态色 */
+  --app-status-success: #22c55e;
+  --app-status-warning: #f59e0b;
+  --app-status-warning-text: #fcd34d;  /* 深色表面上的警告文字（amber-300） */
+  --app-status-error: #ef4444;
+  --app-status-error-text: #f87171;    /* 深色表面上的错误文字（实测 ≥5.9:1） */
+  --app-status-info: #2563eb;
+  --app-status-info-deep: #1d4ed8;     /* Action Blue Deep（主按钮 hover） */
+
+  /* 状态色 RGB 三通道：供 Tailwind 透明度修饰符合成 rgb(var(--x-rgb) / alpha)，
+     与 --app-panel-rgb 同模式；与上方 hex 值必须逐一同步 */
+  --app-status-success-rgb: 34 197 94;
+  --app-status-warning-rgb: 245 158 11;
+  --app-status-warning-text-rgb: 252 211 77;
+  --app-status-error-rgb: 239 68 68;
+  --app-status-error-text-rgb: 248 113 113;
+  --app-status-info-rgb: 37 99 235;
+  --app-status-info-deep-rgb: 29 78 216;
+
+  /* 透明度变体 */
+  --app-alpha-white-5: rgba(255, 255, 255, 0.05);
+  --app-alpha-white-10: rgba(255, 255, 255, 0.10);
+  --app-alpha-white-15: rgba(255, 255, 255, 0.15);
+  --app-alpha-white-25: rgba(255, 255, 255, 0.25);
+  --app-alpha-white-50: rgba(255, 255, 255, 0.50);
+
+  /* 阴影 */
+  --app-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.2);
+  --app-shadow-md: 0 4px 24px rgba(0, 0, 0, 0.2);
+  --app-shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.3);
+  --app-shadow-xl: 0 25px 60px rgba(0, 0, 0, 0.6);
+  --app-shadow-tooltip: 0 4px 12px rgba(0, 0, 0, 0.2);
+
+  /* Tooltip 样式变量 */
+  --tooltip-bg: #38383e;
+  --tooltip-text: #d4d4d8;
+  --tooltip-border: rgba(82, 82, 91, 0.3);
+  --tooltip-radius: 5px;
+  --tooltip-padding: 4px 8px;
+  --tooltip-font-size: 12px;
+  --tooltip-backdrop: blur(8px);
+
+  /* Scrollbar：alpha 纱层浅灰（随主题翻转），半透明叠加 = 系统原生材质观感 */
+  --scrollbar-thumb: var(--app-alpha-white-25);
+  --scrollbar-thumb-hover: var(--app-alpha-white-50);
+
+  /* App Panel Glass Variables（玻璃面板三变量契约）
+     启动器/聊天等玻璃窗口的面板底色：纯色主题声明 --app-panel-rgb（RGB 三通道，
+     与各自 --app-bg-primary 同值），透明度由 --app-panel-alpha 统一控制
+     （后续设置页滑杆写入，默认 0.72）。组件只消费 --app-panel-bg。
+     渐变类主题（如橘子海）不走 rgb 公式：直接覆盖 --app-panel-bg，
+     并把 --app-panel-alpha 乘进每个色标（100% = 完整主题，拉低 = 整幅淡出透桌面）。
+     原生 Acrylic 由 Rust 管理；这里只控制内容层底色。 */
+  --app-panel-rgb: 30 30 33;
+  --app-panel-alpha: 0.72;
+  --app-panel-bg: rgb(var(--app-panel-rgb) / var(--app-panel-alpha));
+
+  /* 原生材质窗口：DWM 已绘制 Acrylic/Mica，深浅主题不再叠整窗色罩。
+     panel-alpha 继续用于主题渐变和没有原生材质的提示浮窗。 */
+  --app-material-bg: transparent;
+  --app-material-surface: rgba(255, 255, 255, 0.05);
+
+  /* 分类/图形标识色（文件类型图标、数据分类圆点；浅色换深档保对比，见 light 覆盖） */
+  --cat-purple: #c084fc;
+  --cat-red: #f87171;
+  --cat-pink: #f472b6;
+  --cat-yellow: #facc15;
+  --cat-green: #4ade80;
+  --cat-blue: #60a5fa;
+  --cat-orange: #fb923c;
+  --cat-slate: #94a3b8;
+  --cat-emerald: #34d399;
+  --cat-sky: #38bdf8;
+  --cat-indigo: #818cf8;
+  --cat-violet: #a855f7;
+  --cat-teal: #2dd4bf;
+  --cat-amber: #f59e0b;
+  --cat-zinc: #71717a;  /* 两主题同值 */
+
+  /* JSON 语法色（ClipboardDetail 内联渲染经 JSON_TOKEN_COLORS 引用；JsonTreeView 的 Tailwind 类由 light 类级覆盖对齐同值） */
+  --json-key: #7dd3fc;
+  --json-string: #6ee7b7;
+  --json-number: #fcd34d;
+  --json-boolean: #c4b5fd;
+  --json-null: #a1a1aa;
+  --json-punct: #71717a;  /* 两主题同值 */
+  --json-plain: #d4d4d8;
+}
+
+/* ============================================
+   Light Theme Tokens
+   浅色主题：与深色基座同源（zinc）明度反向映射，
+   遵守 DESIGN.md Even Tiers Rule（五档均匀拉开）。
+   通过 html[data-theme-family='light'] 切换，Tailwind 类全部走 var() 自动跟随。
+   ============================================ */
+[data-theme-family='light'] {
+  color-scheme: light;
+  --ui-focus: #2563eb;
+  --app-material-surface: rgba(255, 255, 255, 0.50);
+
+  /* Fluent 浅色表面：内容保持明亮，导航略沉，浮层用描边/瞬态阴影区分。 */
+  --app-bg-primary: #ffffff;
+  --app-bg-secondary: #f3f3f5;
+  --app-bg-tertiary: #f9f9fb;
+  --app-bg-elevated: #ffffff;
+  --app-bg-pressed: #e4e4e7;
+  --app-bg-hover: rgba(0, 0, 0, 0.05);
+  --app-bg-active: rgba(0, 0, 0, 0.08);
+
+  /* 文字色（zinc-900/700/600/400） */
+  --app-text-primary: #18181b;
+  --app-text-secondary: #3f3f46;
+  --app-text-tertiary: #52525b;
+  --app-text-disabled: #a1a1aa;
+  --app-text-placeholder: #65656e;  /* 实测 5.77:1 on #ffffff / 4.55:1 on #e4e4e7，双达标（原 #71717a 在 Card 上仅 3.81:1） */
+
+  /* 边框色（黑色低透明度） */
+  --app-border-default: rgba(0, 0, 0, 0.10);
+  --app-border-emphasis: rgba(0, 0, 0, 0.16);
+  --app-border-subtle: rgba(0, 0, 0, 0.06);
+
+  /* 品牌色：primary 不变；primary-light（选中文字）换深档 indigo-600，白底实测 ≥6.6:1 */
+  --app-brand-primary: #6366f1;
+  --app-brand-primary-light: #4f46e5;
+  --app-brand-secondary: #a855f7;
+  --app-brand-selected: #2563eb;
+
+  /* 状态色：功能色换深档保证浅底对比；error-text/warning-text 换深档 */
+  --app-status-success: #166534;
+  --app-status-warning: #92400e;
+  --app-status-warning-text: #b45309;
+  --app-status-error: #dc2626;
+  --app-status-error-text: #dc2626;
+  --app-status-info: #2563eb;
+  --app-status-info-deep: #1e40af;
+
+  /* 状态色 RGB 三通道：与上方 hex 值逐一同步 */
+  --app-status-success-rgb: 22 101 52;
+  --app-status-warning-rgb: 146 64 14;
+  --app-status-warning-text-rgb: 180 83 9;
+  --app-status-error-rgb: 220 38 38;
+  --app-status-error-text-rgb: 220 38 38;
+  --app-status-info-rgb: 37 99 235;
+  --app-status-info-deep-rgb: 30 64 175;
+
+  /* 透明度变体：浅色表面用黑色叠加系（变量名保持 white 前缀，值语义为叠加层） */
+  --app-alpha-white-5: rgba(0, 0, 0, 0.05);
+  --app-alpha-white-10: rgba(0, 0, 0, 0.08);
+  --app-alpha-white-15: rgba(0, 0, 0, 0.12);
+  --app-alpha-white-25: rgba(0, 0, 0, 0.20);
+  --app-alpha-white-50: rgba(0, 0, 0, 0.45);
+
+  /* 阴影：浅色背景下阴影可见度更高，alpha 微降防脏 */
+  --app-shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --app-shadow-md: 0 4px 24px rgba(0, 0, 0, 0.10);
+  --app-shadow-lg: 0 8px 32px rgba(0, 0, 0, 0.12);
+  --app-shadow-xl: 0 25px 60px rgba(0, 0, 0, 0.20);
+  --app-shadow-tooltip: 0 4px 12px rgba(0, 0, 0, 0.08);
+
+  /* Tooltip */
+  --tooltip-bg: #f4f4f5;
+  --tooltip-text: #18181b;
+  --tooltip-border: rgba(0, 0, 0, 0.10);
+
+  /* Window Effect：面板底色换浅色半透明、边框换黑系 */
+
+  /* 玻璃面板基底：纯白（同 --app-bg-primary），alpha 走全局 --app-panel-alpha */
+  --app-panel-rgb: 255 255 255;
+
+  /* 分类/图形标识色：浅底换深档（≥3:1 图形对比） */
+  --cat-purple: #9333ea;
+  --cat-red: #dc2626;
+  --cat-pink: #db2777;
+  --cat-yellow: #ca8a04;
+  --cat-green: #16a34a;
+  --cat-blue: #2563eb;
+  --cat-orange: #ea580c;
+  --cat-slate: #64748b;
+  --cat-emerald: #059669;
+  --cat-sky: #0284c7;
+  --cat-indigo: #4f46e5;
+  --cat-violet: #9333ea;
+  --cat-teal: #0d9488;
+  --cat-amber: #d97706;
+
+  /* JSON 语法色：浅底换深档（文字 ≥4.5:1） */
+  --json-key: #0284c7;
+  --json-string: #059669;
+  --json-number: #d97706;
+  --json-boolean: #7c3aed;
+  --json-null: #71717a;
+  --json-plain: #3f3f46;
+}
+
+/* ============================================
+   Orange Sea Theme Tokens（data-theme='orange-sea'，深色族）
+   橘子海：暮色氛围的深色族变体——青相深色表面浮在
+   烟熏棕橙→深海青绿的海面渐变上，品牌橘点睛。
+   未列出的变量（阴影、白纱、--cat-*、--json-*）继承 :root。
+   ============================================ */
+[data-theme='orange-sea'] {
+  /* 橘子海保留已批准的暮色渐变；深浅原生材质不受 panel-alpha 遮挡。 */
+  --app-material-bg: var(--app-panel-bg);
+  --app-material-surface: color-mix(in srgb, var(--app-bg-secondary) 85%, transparent);
+  /* 表面五档：青相深色，档差节奏同深色族（1.10→1.14→1.18→1.24） */
+  --app-bg-primary: #1a2024;
+  --app-bg-secondary: #21282c;
+  --app-bg-tertiary: #2a3236;
+  --app-bg-elevated: #343d42;
+  --app-bg-pressed: #414b51;
+  --app-bg-hover: rgba(255, 255, 255, 0.07);
+  --app-bg-active: rgba(255, 255, 255, 0.10);
+
+  /* 墨阶：暖白纸 → 青灰尾（暮色的暖与海水的冷在文字层中和） */
+  --app-text-primary: #f5f2eb;
+  --app-text-secondary: #dbd8cf;
+  --app-text-tertiary: #a9ada7;
+  --app-text-disabled: #71766f;
+  --app-text-placeholder: #949a92;  /* 实测 5.72:1 on primary / 4.54:1 on tertiary */
+
+  /* 边框：白纱系 */
+  --app-border-default: rgba(255, 255, 255, 0.10);
+  --app-border-emphasis: rgba(255, 255, 255, 0.16);
+  --app-border-subtle: rgba(255, 255, 255, 0.06);
+
+  /* 品牌：橘子点睛 + 海青辅助 */
+  --app-brand-primary: #fb8432;
+  --app-brand-primary-light: #fdae6c;  /* 选中文字亮橘，对比度 ≈9:1 on primary */
+  --app-brand-secondary: #2dd4bf;
+  --app-brand-selected: #fb8432;
+
+  /* 状态色：沿用深色族；info 换深橘实体底（白字 5.18:1 达标） */
+  --app-status-info: #c2410c;
+  --app-status-info-deep: #9a3412;
+
+  /* 状态色 RGB 三通道：仅本主题覆盖的 info/info-deep 需要声明，其余继承 :root */
+  --app-status-info-rgb: 194 65 12;
+  --app-status-info-deep-rgb: 154 52 18;
+
+  /* Tooltip */
+  --tooltip-bg: #343d42;
+  --tooltip-text: #dbd8cf;
+  --tooltip-border: rgba(255, 255, 255, 0.10);
+
+  /* Window：自绘海面渐变（body 承担），面板为青相深色玻璃 */
+
+  /* 玻璃面板：海面渐变即主题本体，不走纯色 rgb 公式——直接覆盖 --app-panel-bg，
+     全部色标乘以 --app-panel-alpha：100% = 完整不透明海面，拉低 = 整幅淡出透桌面
+     （与深浅主题同一滑杆语义）。逐层 fixed：导航栏/内容区等多面板共享同一视口渐变，
+     接缝处连续。--app-panel-rgb 仅作文档保留（覆盖后不再参与计算） */
+  --app-panel-rgb: 26 32 36;
+  --app-panel-bg:
+    radial-gradient(140% 120% at 50% 45%, transparent 56%, rgb(10 13 15 / calc(0.30 * var(--app-panel-alpha))) 100%) fixed,
+    radial-gradient(120% 90% at 50% -12%, rgb(240 120 52 / calc(0.32 * var(--app-panel-alpha))), transparent 55%) fixed,
+    radial-gradient(130% 100% at 50% 118%, rgb(46 130 148 / calc(0.34 * var(--app-panel-alpha))), transparent 62%) fixed,
+    linear-gradient(180deg, rgb(85 53 33 / var(--app-panel-alpha)) 0%, rgb(56 73 68 / var(--app-panel-alpha)) 46%, rgb(35 76 89 / var(--app-panel-alpha)) 100%) fixed;
+}
+
+/* 海面渐变：烟熏棕橙（天）→ 深海青绿（海），雾状光晕 + 轻暗角。
+   橘子海主题放弃 OS 材质透明穿透，暮色海面由 --app-panel-bg 承担（见上方主题块），
+   不再画在 body——画在 body 会被 100% 不透明度的面板盖死（主题"消失"），
+   且滑杆语义颠倒（拉低反而显主题）。勿在 body 重挂渐变。 */

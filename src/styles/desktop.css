@@ -1,0 +1,32 @@
+/* Shared desktop metrics for the command window, workbench and system monitor. */
+:root {
+  --ui-font: 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', sans-serif;
+  --ui-control-height: 32px;
+  --ui-control-radius: 6px;
+  --ui-panel-radius: 8px;
+  --ui-focus: #2563eb;
+  --ui-duration: 150ms;
+  --ui-ease: cubic-bezier(.2, 0, 0, 1);
+}
+
+body {
+  font-family: var(--ui-font);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+}
+
+:is(button, input, textarea, select) { font-family: inherit; }
+
+:is(button, a, input, textarea, select, [role='button'], [role='treeitem']):focus-visible {
+  outline: 2px solid var(--ui-focus);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: .01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: .01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

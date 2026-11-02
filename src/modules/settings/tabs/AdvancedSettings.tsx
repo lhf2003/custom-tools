@@ -12,7 +12,7 @@ export function AdvancedSettings() {
           title="系统代理"
           description="应用内网络请求使用系统代理设置"
         >
-          <Toggle enabled={system_proxy_enabled} onToggle={setSystemProxyEnabled} />
+          <Toggle label="系统代理" enabled={system_proxy_enabled} onToggle={setSystemProxyEnabled} />
         </SettingRow>
       </SettingGroup>
     </>

@@ -33,8 +33,8 @@ const PREVIEW_COLORS: Record<Exclude<ThemeMode, 'system'>, PreviewSideColors> = 
     border: 'rgba(255, 255, 255, 0.10)',
   },
   light: {
-    titlebar: '#f4f4f5',
-    sidebar: '#f4f4f5',
+    titlebar: '#f3f3f5',
+    sidebar: '#f3f3f5',
     content: '#ffffff',
     text: '#d4d4d8',
     border: 'rgba(0, 0, 0, 0.08)',
@@ -93,7 +93,7 @@ function ThemeMiniPreview({ variant }: { variant: ThemeMode }) {
   return <MiniSide colors={PREVIEW_COLORS[variant]} />;
 }
 
-/** 面板背景透明度滑杆：写 --app-panel-alpha（ThemeController 应用），0.4~1.0 */
+/** 橘子海及提示浮窗的背景不透明度；原生深浅材质不叠色罩。 */
 function PanelAlphaSlider() {
   const panelAlpha = useSettingsStore((s) => s.panel_alpha);
   const setPanelAlpha = useSettingsStore((s) => s.setPanelAlpha);
@@ -112,7 +112,7 @@ function PanelAlphaSlider() {
         onChange={(e) => setPanelAlpha(Number(e.target.value))}
         className="w-32"
         style={{ '--range-fill': `${fillPct}%` } as CSSProperties}
-        aria-label="面板背景不透明度"
+        aria-label="主题与浮窗背景不透明度"
         aria-valuetext={`${Math.round(panelAlpha * 100)}%`}
       />
 
@@ -221,21 +221,21 @@ export function GeneralSettings() {
     <>
       <SettingGroup title="启动">
         <SettingRow title="开机启动" description="登录 Windows 后自动运行 FlowHub">
-          <Toggle enabled={startup_launch} onToggle={setStartupLaunch} />
+          <Toggle label="开机启动" enabled={startup_launch} onToggle={setStartupLaunch} />
         </SettingRow>
         <SettingRow title="自动更新" description="启动时自动检查并下载最新版本">
-          <Toggle enabled={auto_update} onToggle={setAutoUpdate} />
+          <Toggle label="自动更新" enabled={auto_update} onToggle={setAutoUpdate} />
         </SettingRow>
       </SettingGroup>
 
       <SettingGroup title="窗口">
         <SettingRow title="窗口置顶" description="窗口始终显示在最前端">
-          <Toggle enabled={always_on_top} onToggle={toggleAlwaysOnTop} />
+          <Toggle label="窗口置顶" enabled={always_on_top} onToggle={toggleAlwaysOnTop} />
         </SettingRow>
         <SettingRow title="失去焦点时隐藏" description="点击窗口外部自动隐藏，保持桌面整洁">
-          <Toggle enabled={hide_on_blur} onToggle={toggleHideOnBlur} />
+          <Toggle label="失去焦点时隐藏" enabled={hide_on_blur} onToggle={toggleHideOnBlur} />
         </SettingRow>
-        <SettingRow title="背景透明度" description="数值越低越透出桌面与主题渐变">
+        <SettingRow title="主题与浮窗不透明度" description="调整橘子海和提示浮窗的背景；深浅外观使用系统材质，不受此项影响">
           <PanelAlphaSlider />
         </SettingRow>
       </SettingGroup>
@@ -252,13 +252,13 @@ export function GeneralSettings() {
           title="全屏静音"
           description="前台应用全屏显示时，自动禁用全局快捷键与浮窗弹窗"
         >
-          <Toggle enabled={game_mode_mute} onToggle={toggleGameModeMute} />
+          <Toggle label="全屏静音" enabled={game_mode_mute} onToggle={toggleGameModeMute} />
         </SettingRow>
         <SettingRow
           title="调试模式"
           description="写入 debug 级日志"
         >
-          <Toggle enabled={debug_mode} onToggle={toggleDebugMode} />
+          <Toggle label="调试模式" enabled={debug_mode} onToggle={toggleDebugMode} />
         </SettingRow>
       </SettingGroup>
     </>

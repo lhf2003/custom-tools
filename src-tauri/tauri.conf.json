@@ -36,7 +36,8 @@
         "enable": true,
         "scope": [
           "$APPDATA/com.flowhub.app/plugins/**",
-          "$APPDATA/com.flowhub.app/clipboard-images/**"
+          "$APPDATA/com.flowhub.app/clipboard-images/**",
+          "$APPDATA/com.flowhub.app/workbench-images/**"
         ]
       }
     }

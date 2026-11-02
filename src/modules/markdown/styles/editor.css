@@ -94,11 +94,9 @@
   outline: none;
 }
 
-/* 中英一体字体栈：HarmonyOS Sans SC
-   【同步点】字体栈改动需同步 src/styles/fonts/harmonyos-sans-sc.css 等五处（见打包字体流程备忘） */
+/* 编辑器正文与桌面 UI 共用系统字体，代码段继续使用等宽字体。 */
 .cm-editor-host .cm-scroller {
-  font-family: 'HarmonyOS Sans SC', -apple-system, BlinkMacSystemFont,
-               'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  font-family: var(--ui-font);
   font-size: 15px;
   line-height: 1.75;
 }

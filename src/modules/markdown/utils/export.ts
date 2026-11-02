@@ -20,9 +20,8 @@ function resolveExportTheme(): ExportTheme {
 const EXPORT_CONTAINER_BASE = {
   padding: '40px',
   width: '800px',
-  // 【字体同步点 1/2】与编辑器正文一致的中英一体字体栈；
-  // 改动必须同步 src/styles/fonts/harmonyos-sans-sc.css 等五处（见打包字体流程备忘）
-  fontFamily: '"HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif',
+  // 导出内容沿用桌面 UI 的系统字体。
+  fontFamily: '"Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif',
   lineHeight: '1.6',
   boxSizing: 'border-box' as const,
 };
@@ -38,7 +37,7 @@ const STYLE_CONTENT_LIGHT = `
     .markdown-export {
       color: #1f2937 !important;
       background-color: #ffffff !important;
-      font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+      font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
       font-size: 16px !important;
       line-height: 1.6 !important;
     }
@@ -94,7 +93,7 @@ const STYLE_CONTENT_DARK = `
     .markdown-export {
       color: #d4d4d8 !important;
       background-color: #1e1e21 !important;
-      font-family: "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif !important;
+      font-family: "Segoe UI Variable", "Segoe UI", "Microsoft YaHei UI", sans-serif !important;
       font-size: 16px !important;
       line-height: 1.6 !important;
     }

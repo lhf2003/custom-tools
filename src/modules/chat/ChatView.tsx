@@ -692,7 +692,7 @@ export function ChatView() {
             onRemove={removeAttachment}
           />
         )}
-        <div className="flex items-center gap-2 px-3 py-1.5">
+        <div className="ui-search-field flex items-center gap-2 px-2 py-1.5">
           {/* 发送文件入口：隐藏 input 承载系统选择器（File 对象与粘贴管线统一） */}
           <input
             ref={fileInputRef}
@@ -709,7 +709,7 @@ export function ChatView() {
           <button
             type="button"
             onClick={() => void openFilePicker()}
-            className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-all cursor-pointer"
+            className="ui-icon-button"
             aria-label="发送文件"
           >
             <Plus className="w-4 h-4" />
@@ -732,7 +732,7 @@ export function ChatView() {
             }}
             placeholder={MODE.placeholder}
             rows={1}
-            className="flex-1 resize-none bg-transparent text-sm text-zinc-200 placeholder-app-text-placeholder outline-none leading-relaxed self-center disabled:opacity-60"
+            className="flex-1 min-w-0 resize-none bg-transparent text-sm text-app-text-primary placeholder-app-text-placeholder outline-none leading-relaxed self-center disabled:opacity-60"
             style={{ height: '26px' }}
           />
 
@@ -740,7 +740,7 @@ export function ChatView() {
           {isLoading && (
             <button
               onClick={handleCancel}
-              className="shrink-0 w-8 h-8 rounded-lg flex items-center justify-center text-zinc-400 hover:text-zinc-200 hover:bg-white/10 transition-all cursor-pointer"
+              className="ui-icon-button"
               aria-label="取消生成"
             >
               <X className="w-4 h-4" />
@@ -752,12 +752,12 @@ export function ChatView() {
             type="button"
             onClick={voiceInput.toggle}
             disabled={voiceInput.state === 'transcribing'}
-            className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+            className={`ui-icon-button ${
               voiceInput.state === 'recording'
-                ? 'text-red-400 bg-red-400/10 animate-pulse cursor-pointer'
+                ? 'text-app-status-error-text bg-app-status-error/10 motion-safe:animate-pulse cursor-pointer'
                 : voiceInput.state === 'transcribing'
-                  ? 'text-zinc-500 cursor-wait'
-                  : 'text-zinc-400 hover:text-zinc-200 hover:bg-white/10 cursor-pointer'
+                  ? 'text-app-text-tertiary cursor-wait'
+                  : ''
             }`}
             aria-label={
               voiceInput.state === 'recording'
@@ -778,10 +778,10 @@ export function ChatView() {
           <button
             onClick={() => handleSend()}
             disabled={!input.trim() && attachments.length === 0}
-            className={`shrink-0 w-8 h-8 rounded-lg flex items-center justify-center transition-all ${
+            className={`ui-icon-button ${
               input.trim() || attachments.length > 0
-                ? 'text-zinc-200 hover:bg-white/10 cursor-pointer'
-                : 'text-zinc-600 cursor-not-allowed'
+                ? 'bg-app-bg-active text-app-text-primary'
+                : 'text-app-text-disabled cursor-not-allowed'
             }`}
             aria-label="发送消息"
           >

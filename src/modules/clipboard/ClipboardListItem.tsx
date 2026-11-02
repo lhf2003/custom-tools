@@ -53,7 +53,7 @@ export const ClipboardListItem = forwardRef<HTMLDivElement, ClipboardListItemPro
           >
             {preview}
           </div>
-          <div className="flex items-center gap-1.5 mt-0.5 text-xs text-app-text-disabled">
+          <div className="flex items-center gap-1.5 mt-0.5 text-xs text-app-text-tertiary">
             <span>{formatTime(item.created_at)}</span>
             {item.is_favorite === true && <Star size={10} className="text-yellow-400" fill="currentColor" />}
           </div>

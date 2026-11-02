@@ -479,7 +479,7 @@ export function ClipboardView() {
   // 此类刷新只在左栏列表区域内呈现加载/错误态
   if (isLoading && items.length === 0 && !searchQuery.trim()) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center text-app-text-disabled panel-glass">
+      <div className="w-full h-full flex flex-col items-center justify-center text-app-text-tertiary panel-glass">
         <Loader2 size={32} className="animate-spin mb-3" />
         <span className="text-sm">加载中...</span>
       </div>
@@ -488,11 +488,11 @@ export function ClipboardView() {
 
   if (error && items.length === 0 && !searchQuery.trim()) {
     return (
-      <div className="w-full h-full flex flex-col items-center justify-center text-app-text-disabled panel-glass">
-        <p className="text-app-status-error mb-2">{error}</p>
+      <div className="w-full h-full flex flex-col items-center justify-center text-app-text-tertiary panel-glass">
+        <p className="text-app-status-error-text mb-2">{error}</p>
         <button
           onClick={() => fetchClipboardHistory(false)}
-          className="px-4 py-2 rounded-lg bg-app-bg-pressed/50 hover:bg-app-bg-elevated/50 text-sm text-app-text-primary transition-colors cursor-pointer"
+          className="px-4 py-2 rounded-lg bg-app-bg-pressed/50 hover:bg-app-bg-hover text-sm text-app-text-primary transition-colors cursor-pointer"
         >
           重试
         </button>
@@ -506,39 +506,47 @@ export function ClipboardView() {
       <aside
         className="w-[300px] flex-shrink-0 flex flex-col border-r border-app-border-subtle"
       >
-        {/* Search（与右栏详情头同高 h-11） */}
-        <div className="flex items-center px-3 h-11 border-b border-app-border-subtle">
-          <Search className="w-4 h-4 text-app-text-tertiary mx-2 flex-shrink-0" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="搜索剪贴板历史..."
-            className="flex-1 min-w-0 bg-transparent text-sm text-app-text-primary placeholder-app-text-placeholder outline-none"
-          />
-          {searchQuery && (
-            <button
-              onClick={() => setSearchQuery('')}
-              className="ml-2 w-6 h-6 rounded-md hover:bg-white/10 flex items-center justify-center text-app-text-tertiary hover:text-app-text-primary transition-colors cursor-pointer"
-            >
-              <X size={14} />
-            </button>
-          )}
+        {/* 搜索行与右栏详情头共用工具栏尺度。 */}
+        <div className="ui-toolbar py-1.5 border-b border-app-border-subtle">
+          <div className="ui-search-field flex-1 min-w-0">
+            <Search className="w-4 h-4 text-app-text-tertiary flex-shrink-0" />
+            <input
+              type="text"
+              aria-label="搜索剪贴板历史"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="搜索剪贴板历史..."
+              className="flex-1 min-w-0 bg-transparent text-sm text-app-text-primary placeholder-app-text-placeholder outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                aria-label="清空搜索"
+                onClick={() => setSearchQuery('')}
+                className="ui-icon-button"
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
         </div>
 
         {/* Filter chips（图标 + Tooltip） */}
-        <div className="flex items-center gap-1 px-3 py-2 border-b border-app-border-subtle">
+        <div role="group" aria-label="剪贴板类型" className="flex items-center gap-1 px-3 py-2 border-b border-app-border-subtle">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const active = activeTab === tab.id;
             return (
               <Tooltip key={tab.id} content={tab.label} placement="bottom">
                 <button
+                  type="button"
+                  aria-label={tab.label}
+                  aria-pressed={active}
                   onClick={() => setActiveTab(tab.id)}
-                  className={`w-[30px] h-[30px] rounded-md flex items-center justify-center transition-colors duration-150 cursor-pointer ${
+                  className={`ui-icon-button ${
                     active
-                      ? 'bg-white/10 text-app-text-primary'
-                      : 'text-app-text-tertiary hover:text-app-text-secondary hover:bg-white/5'
+                      ? 'bg-app-bg-active text-app-text-primary'
+                      : ''
                   }`}
                 >
                   <Icon size={14} />
@@ -564,22 +572,22 @@ export function ClipboardView() {
           >
             {isLoading ? (
               // 已有数据时的刷新（搜索/tab）：仅列表区域显示加载态，搜索框保持在位不失焦
-              <div className="flex flex-col items-center justify-center h-full gap-2 text-app-text-disabled">
+              <div className="flex flex-col items-center justify-center h-full gap-2 text-app-text-tertiary">
                 <Loader2 size={20} className="animate-spin" />
               </div>
             ) : error ? (
-              <div className="flex flex-col items-center justify-center h-full gap-3 text-app-text-disabled px-4 text-center">
-                <p className="text-sm text-app-status-error">{error}</p>
+              <div className="flex flex-col items-center justify-center h-full gap-3 text-app-text-tertiary px-4 text-center">
+                <p className="text-sm text-app-status-error-text">{error}</p>
                 <button
                   onClick={() => fetchClipboardHistory(false)}
-                  className="px-4 py-2 rounded-lg bg-app-bg-pressed/50 hover:bg-app-bg-elevated/50 text-sm text-app-text-primary transition-colors cursor-pointer"
+                  className="px-4 py-2 rounded-lg bg-app-bg-pressed/50 hover:bg-app-bg-hover text-sm text-app-text-primary transition-colors cursor-pointer"
                 >
                   重试
                 </button>
               </div>
             ) : items.length === 0 ? (
               searchQuery.trim() ? (
-                <div className="flex flex-col items-center justify-center h-full text-app-text-disabled px-4 text-center">
+                <div className="flex flex-col items-center justify-center h-full text-app-text-tertiary px-4 text-center">
                   <p className="text-sm">没有匹配「{searchQuery.trim()}」的记录</p>
                 </div>
               ) : (
@@ -614,7 +622,7 @@ export function ClipboardView() {
             )}
 
             {hasMore && items.length > 0 && !isLoading && !error && (
-              <div className="text-center py-2.5 text-app-text-disabled text-xs">
+              <div className="text-center py-2.5 text-app-text-tertiary text-xs">
                 {isLoadingMore ? (
                   <span className="flex items-center justify-center gap-1">
                     <Loader2 size={12} className="animate-spin" />
@@ -647,7 +655,7 @@ export function ClipboardView() {
             onCopyPartial={handleCopyPartialText}
           />
         ) : (
-          <div className="flex-1 flex items-center justify-center text-app-text-disabled text-sm">
+          <div className="flex-1 flex items-center justify-center text-app-text-tertiary text-sm">
             选择左侧条目查看详情
           </div>
         )}
@@ -672,9 +680,9 @@ function EmptyState({ activeTab }: { activeTab: TabType }) {
 
   return (
     <div className="h-full flex flex-col items-center justify-center gap-2 px-4 text-center">
-      <Icon size={28} className="text-app-text-disabled opacity-60" />
+      <Icon size={28} className="text-app-text-tertiary opacity-60" />
       <p className="text-app-text-secondary font-medium text-sm">{title}</p>
-      <p className="text-xs text-app-text-disabled">{desc}</p>
+      <p className="text-xs text-app-text-tertiary">{desc}</p>
     </div>
   );
 }

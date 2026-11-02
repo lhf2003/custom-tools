@@ -154,14 +154,14 @@ export function CompanionSettings() {
     <>
       <SettingGroup title="基础">
         <SettingRow title="启用陪伴" description="后台采集窗口活动并生成主动建议">
-          <Toggle enabled={companion_enabled} onToggle={setCompanionEnabled} />
+          <Toggle label="启用陪伴" enabled={companion_enabled} onToggle={setCompanionEnabled} />
         </SettingRow>
 
         <SettingRow
           title="暂停采集"
           description="临时停止记录窗口活动（已收集的数据保留）"
         >
-          <Toggle enabled={companion_paused} onToggle={setCompanionPaused} />
+          <Toggle label="暂停采集" enabled={companion_paused} onToggle={setCompanionPaused} />
         </SettingRow>
 
         <SettingRow title="数据保留时长" description="活动数据超过保留期后自动清理">
@@ -197,14 +197,14 @@ export function CompanionSettings() {
           >
             {agentRunning ? '生成中…' : '立即生成'}
           </button>
-          <Toggle enabled={companion_daily_report} onToggle={setCompanionDailyReport} />
+          <Toggle label="日报" enabled={companion_daily_report} onToggle={setCompanionDailyReport} />
         </SettingRow>
 
         <SettingRow
           title="内心独白"
           description="聊天时贾维斯偶尔说出灰字「小声嘀咕」的真实想法；关闭后回答只剩正文"
         >
-          <Toggle enabled={companion_monologue} onToggle={setCompanionMonologue} />
+          <Toggle label="内心独白" enabled={companion_monologue} onToggle={setCompanionMonologue} />
         </SettingRow>
       </SettingGroup>
 

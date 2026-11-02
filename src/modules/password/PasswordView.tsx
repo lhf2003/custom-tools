@@ -585,26 +585,27 @@ export function PasswordView() {
         {/* Left Sidebar - Password List Only */}
         <aside className="w-64 border-r border-app-border flex flex-col flex-shrink-0">
           {/* Search Bar（侧栏不再重复标题——TopNavigationBar 已有「密码保险库」） */}
-          <div className="p-3 flex items-center gap-2">
-            <div className="flex-1 flex items-center gap-2 bg-app-bg-tertiary rounded-lg px-3 py-2 border border-app-border">
+          <div className="ui-toolbar py-1.5 border-b border-app-border-subtle">
+            <div className="ui-search-field flex-1 min-w-0">
               <Search size={16} className="text-app-text-tertiary" />
               <input
                 ref={searchInputRef}
                 type="text"
                 role="combobox"
+                aria-label="搜索密码"
                 aria-expanded="true"
                 aria-controls="pw-listbox"
                 aria-activedescendant={selectedEntryId ? `pw-option-${selectedEntryId}` : undefined}
                 value={searchInput}
                 onChange={(e) => setSearchInput(e.target.value)}
                 placeholder="搜索密码..."
-                className="flex-1 bg-transparent text-xs text-app-text-primary placeholder:text-app-text-placeholder outline-none"
+                className="flex-1 min-w-0 bg-transparent text-sm text-app-text-primary placeholder:text-app-text-placeholder outline-none"
               />
               {searchInput && (
                 <button
                   onClick={() => setSearchInput('')}
                   aria-label="清空搜索"
-                  className="text-app-text-tertiary hover:text-app-text-secondary transition-colors cursor-pointer"
+                  className="ui-icon-button"
                 >
                   <X size={14} />
                 </button>
@@ -614,7 +615,7 @@ export function PasswordView() {
               <button
                 onClick={openCreateModal}
                 aria-label="新增密码"
-                className="p-2 rounded-lg text-app-text-tertiary hover:text-app-text-primary hover:bg-white/10 transition-colors duration-200 cursor-pointer"
+                className="ui-icon-button"
               >
                 <Plus size={16} />
               </button>
@@ -736,8 +737,8 @@ export function PasswordView() {
           />
         ) : (
           <div className="flex-1 flex flex-col items-center justify-center text-app-text-tertiary p-8">
-            <div className="w-24 h-24 rounded-2xl bg-white/5 flex items-center justify-center mb-6 border border-app-border-subtle">
-              <LayoutGrid size={48} className="text-app-text-tertiary" />
+            <div className="w-12 h-12 flex items-center justify-center mb-3">
+              <LayoutGrid size={28} className="text-app-text-tertiary" />
             </div>
             <p className="text-sm font-medium text-app-text-tertiary">选择一个密码条目</p>
             <p className="text-xs mt-2 text-app-text-tertiary">从左侧列表选择一个条目查看详情</p>
@@ -909,20 +910,19 @@ function PasswordDetail({
   onEdit,
 }: PasswordDetailProps) {
   return (
-    <div className="h-full flex flex-col">
+    <div className="h-full min-h-0 flex flex-col">
       {/* Header：标题/网址/备注纵排，备注多行展示，间距宽松 */}
-      <div className="p-6 border-b border-app-border">
-        <div className="flex items-start justify-between gap-4">
-          <div className="flex items-start gap-4 min-w-0">
-            {/* Large Icon */}
-            <div className="w-12 h-12 rounded-xl flex items-center justify-center text-app-text-secondary font-semibold text-sm flex-shrink-0"
+      <div className="px-5 py-4 border-b border-app-border-subtle">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-1 items-start gap-3 min-w-0">
+            <div className="w-8 h-8 rounded-md flex items-center justify-center text-app-text-secondary font-semibold text-sm flex-shrink-0"
                  style={{ backgroundColor: THEME.BG_ELEVATED }}>
               {firstChar(entry.title)}
             </div>
 
             <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2 min-w-0">
-                <h2 className="text-sm font-semibold text-app-text-primary truncate">{entry.title}</h2>
+              <div className="flex flex-col items-start gap-1 min-w-0">
+                <h2 title={entry.title} className="text-sm font-semibold text-app-text-primary break-all line-clamp-2">{entry.title}</h2>
                 {entry.url && (
                   <button
                     onClick={async () => {
@@ -933,10 +933,11 @@ function PasswordDetail({
                         console.error('Failed to open external URL:', err);
                       }
                     }}
-                    className="text-app-text-tertiary hover:text-blue-400 text-xs flex items-center gap-1 transition-colors cursor-pointer truncate"
+                    title={entry.url}
+                    className="max-w-full text-app-text-tertiary hover:text-app-brand-primary-light text-xs flex items-center gap-1 transition-colors cursor-pointer"
                   >
-                    {entry.url}
-                    <ExternalLink size={12} />
+                    <span className="truncate">{entry.url}</span>
+                    <ExternalLink size={12} className="shrink-0" />
                   </button>
                 )}
               </div>
@@ -955,7 +956,7 @@ function PasswordDetail({
               <button
                 onClick={onEdit}
                 aria-label="编辑"
-                className="p-2.5 rounded-lg bg-white/5 text-app-text-tertiary hover:bg-white/10 hover:text-app-text-primary transition-colors duration-200 cursor-pointer"
+                className="ui-icon-button"
               >
                 <Pencil size={18} />
               </button>
@@ -964,7 +965,7 @@ function PasswordDetail({
               <button
                 onClick={onDelete}
                 aria-label="删除"
-                className="p-2.5 rounded-lg bg-white/5 text-app-text-tertiary hover:bg-red-500/20 hover:text-red-400 transition-colors duration-200 cursor-pointer"
+                className="ui-icon-button hover:bg-app-status-error/10 hover:text-app-status-error-text"
               >
                 <Trash2 size={18} />
               </button>
@@ -973,23 +974,23 @@ function PasswordDetail({
         </div>
       </div>
 
-      {/* Content：仅三个字段（用户名/密码/网址），无滚动，始终完整可见 */}
-      <div className="flex-1 p-6 overflow-hidden">
-        <div className="max-w-lg space-y-4">
+      {/* 单层字段列表；长密码或小窗口可滚动，操作始终可达。 */}
+      <div className="flex-1 min-h-0 px-5 py-2 overflow-y-auto">
+        <div className="max-w-lg divide-y divide-app-border-subtle">
           {/* Username Field */}
-          <div className="space-y-2">
-            <label className="text-xs text-app-text-tertiary">用户名 / 邮箱</label>
-            <div className="rounded-xl p-4 flex items-center gap-3 border border-app-border bg-white/5">
-              <div className="w-10 h-10 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0">
-                <User size={18} className="text-app-text-tertiary" />
-              </div>
-              <code className="flex-1 text-app-text-primary text-xs truncate">{entry.username || '-'}</code>
+          <div className="py-4">
+            <div className="flex items-center gap-2 text-xs text-app-text-tertiary">
+              <User size={14} aria-hidden="true" />
+              <span>用户名 / 邮箱</span>
+            </div>
+            <div className="min-h-9 mt-1 flex items-center gap-3">
+              <code className="flex-1 min-w-0 text-app-text-primary text-sm break-all select-text">{entry.username || '未填写'}</code>
               {entry.username && (
                 <Tooltip content={copiedField === 'username' ? '已复制' : '复制用户名'} placement="top">
                   <button
                     onClick={onCopyUsername}
                     aria-label="复制用户名"
-                    className="p-2 rounded-lg bg-white/5 text-app-text-tertiary hover:bg-white/10 hover:text-app-text-primary transition-colors duration-200 cursor-pointer"
+                    className="ui-icon-button"
                   >
                     {copiedField === 'username'
                       ? <Check size={16} className="text-app-status-success" />
@@ -1001,13 +1002,13 @@ function PasswordDetail({
           </div>
 
           {/* Password Field */}
-          <div className="space-y-2">
-            <label className="text-xs text-app-text-tertiary">密码</label>
-            <div className="rounded-xl p-4 flex items-center gap-3 border border-app-border bg-white/5">
-              <div className="w-10 h-10 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0">
-                <Lock size={18} className="text-app-text-tertiary" />
-              </div>
-              <code className={`flex-1 text-app-text-primary text-xs font-mono ${showPassword ? 'break-all' : 'truncate'}`} aria-live="polite">
+          <div className="py-4">
+            <div className="flex items-center gap-2 text-xs text-app-text-tertiary">
+              <Lock size={14} aria-hidden="true" />
+              <span>密码</span>
+            </div>
+            <div className="min-h-9 mt-1 flex items-center gap-3">
+              <code className={`flex-1 min-w-0 text-app-text-primary text-sm font-mono select-text ${showPassword ? 'break-all' : 'truncate'}`} aria-live="polite">
                 {showPassword ? decryptedPassword || '••••••••' : '••••••••••••••••'}
               </code>
               <Tooltip content={showPassword ? '隐藏密码' : '显示密码'} placement="top">
@@ -1015,7 +1016,7 @@ function PasswordDetail({
                   onClick={onTogglePassword}
                   aria-label={showPassword ? '隐藏密码' : '显示密码'}
                   aria-pressed={!!showPassword}
-                  className="p-2 rounded-lg bg-white/5 text-app-text-tertiary hover:bg-white/10 hover:text-app-text-primary transition-colors duration-200 cursor-pointer"
+                  className="ui-icon-button"
                 >
                   {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
                 </button>
@@ -1025,7 +1026,7 @@ function PasswordDetail({
                 <button
                   onClick={onCopyPassword}
                   aria-label="复制密码"
-                  className="p-2 rounded-lg bg-white/5 text-app-text-tertiary hover:bg-white/10 hover:text-app-text-primary transition-colors duration-200 cursor-pointer"
+                  className="ui-icon-button"
                 >
                   {copiedField === 'password'
                     ? <Check size={16} className="text-app-status-success" />
@@ -1036,19 +1037,19 @@ function PasswordDetail({
           </div>
 
           {/* URL Field：始终显示，空值占位 */}
-          <div className="space-y-2">
-            <label className="text-xs text-app-text-tertiary">网站地址</label>
-            <div className="rounded-xl p-4 flex items-center gap-3 border border-app-border bg-white/5">
-              <div className="w-10 h-10 rounded-lg bg-white/5 flex items-center justify-center flex-shrink-0">
-                <Globe size={18} className="text-app-text-tertiary" />
-              </div>
-              <code className="flex-1 text-app-text-primary text-xs truncate">{entry.url || '-'}</code>
+          <div className="py-4">
+            <div className="flex items-center gap-2 text-xs text-app-text-tertiary">
+              <Globe size={14} aria-hidden="true" />
+              <span>网站地址</span>
+            </div>
+            <div className="min-h-9 mt-1 flex items-center gap-3">
+              <code className="flex-1 min-w-0 text-app-text-primary text-sm break-all select-text">{entry.url || '未填写'}</code>
               {entry.url && (
                 <Tooltip content={copiedField === 'url' ? '已复制' : '复制网址'} placement="top">
                   <button
                     onClick={onCopyUrl}
                     aria-label="复制网址"
-                    className="p-2 rounded-lg bg-white/5 text-app-text-tertiary hover:bg-white/10 hover:text-app-text-primary transition-colors duration-200 cursor-pointer"
+                    className="ui-icon-button"
                   >
                     {copiedField === 'url'
                       ? <Check size={16} className="text-app-status-success" />
@@ -1062,7 +1063,7 @@ function PasswordDetail({
       </div>
 
       {/* Metadata：固定底部，高度与左侧「锁定保险库」按钮区对齐（约 56px） */}
-      <div className="flex-shrink-0 border-t border-app-border px-6 py-2.5">
+      <div className="flex-shrink-0 border-t border-app-border-subtle px-5 py-2.5">
         <div className="max-w-lg space-y-1">
           <div className="flex items-center justify-between text-xs text-app-text-tertiary">
             <span>创建时间</span>

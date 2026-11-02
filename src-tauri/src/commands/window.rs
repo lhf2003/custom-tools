@@ -1,4 +1,28 @@
-use tauri::Manager;
+use tauri::{Emitter, Manager};
+
+/// Open the existing launcher independently of the workbench window.
+#[tauri::command]
+pub fn show_launcher(app_handle: tauri::AppHandle) -> Result<(), String> {
+    crate::show_main_window(&app_handle);
+    app_handle
+        .emit_to("main", "launcher:show", ())
+        .map_err(|error| error.to_string())
+}
+
+/// Route a workbench action through the main window's existing view registry.
+#[tauri::command]
+pub async fn workbench_open_main_view(
+    app_handle: tauri::AppHandle,
+    view: String,
+) -> Result<(), String> {
+    if view == "system-monitor" {
+        return crate::system_monitor::window::show_system_monitor(app_handle).await;
+    }
+    crate::show_main_window(&app_handle);
+    app_handle
+        .emit_to("main", "workbench:open-view", view)
+        .map_err(|error| error.to_string())
+}
 
 /// Position window at top of screen with padding on the monitor with cursor
 fn position_window_at_top(window: &tauri::WebviewWindow) -> Result<(), String> {

@@ -97,7 +97,7 @@ function SkillCard({
             >
               <Trash2 size={13} />
             </button>
-            <Toggle enabled={manual.enabled} onToggle={(v) => onToggle?.(v)} />
+            <Toggle label={manual.name} enabled={manual.enabled} onToggle={(v) => onToggle?.(v)} />
           </span>
         )}
       </div>

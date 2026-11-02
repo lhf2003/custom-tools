@@ -8,7 +8,7 @@ export default {
     extend: {
       colors: {
         // 语义化颜色全部走 var(--app-*) CSS 变量：
-        // 值定义在 index.css :root（深色）与 [data-theme='light']（浅色），
+        // 值定义在 src/styles/theme.css :root（深色）与 [data-theme='light']（浅色），
         // 切主题只改变量，Tailwind 类自动跟随，无需改组件。
         'app-bg': {
           primary: 'var(--app-bg-primary)',    // 主背景基座
@@ -17,6 +17,7 @@ export default {
           elevated: 'var(--app-bg-elevated)',   // 悬浮、下拉
           pressed: 'var(--app-bg-pressed)',    // 按压、选中
           hover: 'var(--app-bg-hover)',        // 悬停（菜单/下拉/列表项底色块）
+          active: 'var(--app-bg-active)',
         },
         // 语义化文字色
         'app-text': {

@@ -1,0 +1,565 @@
+{
+  "phase": "final",
+  "timestamp": "2026-11-02T02:22:42.108Z",
+  "boundary": "Production React UI with synthetic IPC fixture; no native material or real backend verification.",
+  "checks": [
+    {
+      "label": "light-launcher",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "Tab\nAI\n工作台\n最近使用\n记\n记事本\n计\n计算器"
+    },
+    {
+      "label": "light-settings",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "设置\n系统\n通用\n应用\n快捷键\n统计\n高级\nAI\n模型\n工具\nSKILL\n陪伴\n插件\n系统插件\n插件市场\n其他\n操作手册\n关于我们\n启动\n\n开机启动\n\n登录 Windows 后自动运行 FlowHub\n\n自动更新\n\n启动时自动检查并下载最新版本\n\n窗口\n\n窗口置顶\n\n窗口始终显示在最前端\n\n失去焦点时隐藏\n\n点击窗口外部自动隐藏，保持桌面整洁\n\n背景透明度\n"
+    },
+    {
+      "label": "light-setting-switches",
+      "labels": [
+        "开机启动",
+        "自动更新",
+        "窗口置顶",
+        "失去焦点时隐藏",
+        "全屏静音",
+        "调试模式"
+      ]
+    },
+    {
+      "label": "light-clipboard",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "剪贴板历史\n操作\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n刚刚\n{\"name\":\"FlowHub\",\"status\":\"ready\",\"items\":[1,2,3]}\n刚刚\n今天\n文本\n刚刚\n·\n来自 测试夹具\n\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n\n⏎ 粘贴 · Ctrl+⏎ 复制 · F"
+    },
+    {
+      "label": "light-chat",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "请给一个简单的 TypeScript 示例。\n未配置模型\n思考 关闭\n新会话\n请给一个简单的 TypeScript 示例。\n\n下面是一个简短示例：\n\nconst message = \"你好，FlowHub\";\nconsole.log(message);\n"
+    },
+    {
+      "label": "light-chat-copy-focus",
+      "focusVisible": true,
+      "opacity": "1",
+      "outline": "rgb(37, 99, 235) solid 2px"
+    },
+    {
+      "label": "light-chat-textarea-focus",
+      "outline": "rgb(24, 24, 27) none 3px",
+      "boxShadow": "none",
+      "parentShadow": "rgb(37, 99, 235) 0px -1px 0px 0px inset"
+    },
+    {
+      "label": "light-recording-style",
+      "color": "rgb(220, 38, 38)",
+      "background": "rgba(220, 38, 38, 0.1)",
+      "errorTextToken": "#dc2626",
+      "accessibleName": "停止录音"
+    },
+    {
+      "label": "light-json_formatter",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "JSON 格式化\n树状视图\n文本视图\n复制\n导出图片\n1\n{\n2\n  name: \"FlowHub\",\n3\n  ready: true,\n4\n  items: [\n5\n    0: {\n6\n      title: \"中转站\"\n7\n    },\n8\n    1: {\n9\n      title: \"随手记\"\n10\n    }\n11\n  ]\n12\n}"
+    },
+    {
+      "label": "light-json-tree-focus",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(37, 99, 235) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "background": "rgba(0, 0, 0, 0.08)"
+    },
+    {
+      "label": "light-password",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "light-password-long-content",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "light-danger-hover",
+      "color": "rgb(220, 38, 38)",
+      "background": "rgba(220, 38, 38, 0.1)",
+      "errorTextToken": "#dc2626"
+    },
+    {
+      "label": "dark-launcher",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "Tab\nAI\n工作台\n最近使用\n记\n记事本\n计\n计算器"
+    },
+    {
+      "label": "dark-settings",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "设置\n系统\n通用\n应用\n快捷键\n统计\n高级\nAI\n模型\n工具\nSKILL\n陪伴\n插件\n系统插件\n插件市场\n其他\n操作手册\n关于我们\n启动\n\n开机启动\n\n登录 Windows 后自动运行 FlowHub\n\n自动更新\n\n启动时自动检查并下载最新版本\n\n窗口\n\n窗口置顶\n\n窗口始终显示在最前端\n\n失去焦点时隐藏\n\n点击窗口外部自动隐藏，保持桌面整洁\n\n背景透明度\n"
+    },
+    {
+      "label": "dark-setting-switches",
+      "labels": [
+        "开机启动",
+        "自动更新",
+        "窗口置顶",
+        "失去焦点时隐藏",
+        "全屏静音",
+        "调试模式"
+      ]
+    },
+    {
+      "label": "dark-clipboard",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "剪贴板历史\n操作\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n刚刚\n{\"name\":\"FlowHub\",\"status\":\"ready\",\"items\":[1,2,3]}\n刚刚\n今天\n文本\n刚刚\n·\n来自 测试夹具\n\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n\n⏎ 粘贴 · Ctrl+⏎ 复制 · F"
+    },
+    {
+      "label": "dark-chat",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "请给一个简单的 TypeScript 示例。\n未配置模型\n思考 关闭\n新会话\n请给一个简单的 TypeScript 示例。\n\n下面是一个简短示例：\n\nconst message = \"你好，FlowHub\";\nconsole.log(message);\n"
+    },
+    {
+      "label": "dark-chat-copy-focus",
+      "focusVisible": true,
+      "opacity": "1",
+      "outline": "rgb(147, 180, 255) solid 2px"
+    },
+    {
+      "label": "dark-chat-textarea-focus",
+      "outline": "rgb(244, 244, 245) none 3px",
+      "boxShadow": "none",
+      "parentShadow": "rgb(147, 180, 255) 0px -1px 0px 0px inset"
+    },
+    {
+      "label": "dark-recording-style",
+      "color": "rgb(248, 113, 113)",
+      "background": "rgba(239, 68, 68, 0.1)",
+      "errorTextToken": "#f87171",
+      "accessibleName": "停止录音"
+    },
+    {
+      "label": "dark-json_formatter",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "JSON 格式化\n树状视图\n文本视图\n复制\n导出图片\n1\n{\n2\n  name: \"FlowHub\",\n3\n  ready: true,\n4\n  items: [\n5\n    0: {\n6\n      title: \"中转站\"\n7\n    },\n8\n    1: {\n9\n      title: \"随手记\"\n10\n    }\n11\n  ]\n12\n}"
+    },
+    {
+      "label": "dark-json-tree-focus",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(59, 130, 246) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "background": "rgba(255, 255, 255, 0.11)"
+    },
+    {
+      "label": "dark-password",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "dark-password-long-content",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "dark",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "dark-danger-hover",
+      "color": "rgb(248, 113, 113)",
+      "background": "rgba(239, 68, 68, 0.1)",
+      "errorTextToken": "#f87171"
+    },
+    {
+      "label": "orange-sea-launcher",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "Tab\nAI\n工作台\n最近使用\n记\n记事本\n计\n计算器"
+    },
+    {
+      "label": "orange-sea-settings",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "设置\n系统\n通用\n应用\n快捷键\n统计\n高级\nAI\n模型\n工具\nSKILL\n陪伴\n插件\n系统插件\n插件市场\n其他\n操作手册\n关于我们\n启动\n\n开机启动\n\n登录 Windows 后自动运行 FlowHub\n\n自动更新\n\n启动时自动检查并下载最新版本\n\n窗口\n\n窗口置顶\n\n窗口始终显示在最前端\n\n失去焦点时隐藏\n\n点击窗口外部自动隐藏，保持桌面整洁\n\n背景透明度\n"
+    },
+    {
+      "label": "orange-sea-setting-switches",
+      "labels": [
+        "开机启动",
+        "自动更新",
+        "窗口置顶",
+        "失去焦点时隐藏",
+        "全屏静音",
+        "调试模式"
+      ]
+    },
+    {
+      "label": "orange-sea-clipboard",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "剪贴板历史\n操作\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n刚刚\n{\"name\":\"FlowHub\",\"status\":\"ready\",\"items\":[1,2,3]}\n刚刚\n今天\n文本\n刚刚\n·\n来自 测试夹具\n\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n\n⏎ 粘贴 · Ctrl+⏎ 复制 · F"
+    },
+    {
+      "label": "orange-sea-chat",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "请给一个简单的 TypeScript 示例。\n未配置模型\n思考 关闭\n新会话\n请给一个简单的 TypeScript 示例。\n\n下面是一个简短示例：\n\nconst message = \"你好，FlowHub\";\nconsole.log(message);\n"
+    },
+    {
+      "label": "orange-sea-chat-copy-focus",
+      "focusVisible": true,
+      "opacity": "1",
+      "outline": "rgb(147, 180, 255) solid 2px"
+    },
+    {
+      "label": "orange-sea-chat-textarea-focus",
+      "outline": "rgb(245, 242, 235) none 3px",
+      "boxShadow": "none",
+      "parentShadow": "rgb(147, 180, 255) 0px -1px 0px 0px inset"
+    },
+    {
+      "label": "orange-sea-recording-style",
+      "color": "rgb(248, 113, 113)",
+      "background": "rgba(239, 68, 68, 0.1)",
+      "errorTextToken": "#f87171",
+      "accessibleName": "停止录音"
+    },
+    {
+      "label": "orange-sea-json_formatter",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "JSON 格式化\n树状视图\n文本视图\n复制\n导出图片\n1\n{\n2\n  name: \"FlowHub\",\n3\n  ready: true,\n4\n  items: [\n5\n    0: {\n6\n      title: \"中转站\"\n7\n    },\n8\n    1: {\n9\n      title: \"随手记\"\n10\n    }\n11\n  ]\n12\n}"
+    },
+    {
+      "label": "orange-sea-json-tree-focus",
+      "focusVisible": true,
+      "boxShadow": "rgb(255, 255, 255) 0px 0px 0px 0px inset, rgb(251, 132, 50) 0px 0px 0px 1px inset, rgba(0, 0, 0, 0) 0px 0px 0px 0px",
+      "outline": "rgba(0, 0, 0, 0) solid 2px",
+      "background": "rgba(255, 255, 255, 0.1)"
+    },
+    {
+      "label": "orange-sea-password",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "orange-sea-password-long-content",
+      "width": 900,
+      "height": 600,
+      "scrollWidth": 900,
+      "theme": "orange-sea",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "orange-sea-danger-hover",
+      "color": "rgb(248, 113, 113)",
+      "background": "rgba(239, 68, 68, 0.1)",
+      "errorTextToken": "#f87171"
+    },
+    {
+      "label": "narrow-launcher",
+      "width": 640,
+      "height": 600,
+      "scrollWidth": 640,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "工作台\n最近使用\n记\n记事本\n计\n计算器"
+    },
+    {
+      "label": "narrow-settings",
+      "width": 640,
+      "height": 600,
+      "scrollWidth": 640,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "设置\n系统\n通用\n应用\n快捷键\n统计\n高级\nAI\n模型\n工具\nSKILL\n陪伴\n插件\n系统插件\n插件市场\n其他\n操作手册\n关于我们\n启动\n\n开机启动\n\n登录 Windows 后自动运行 FlowHub\n\n自动更新\n\n启动时自动检查并下载最新版本\n\n窗口\n\n窗口置顶\n\n窗口始终显示在最前端\n\n失去焦点时隐藏\n\n点击窗口外部自动隐藏，保持桌面整洁\n\n背景透明度\n"
+    },
+    {
+      "label": "narrow-clipboard",
+      "width": 640,
+      "height": 600,
+      "scrollWidth": 640,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "剪贴板历史\n操作\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n刚刚\n{\"name\":\"FlowHub\",\"status\":\"ready\",\"items\":[1,2,3]}\n刚刚\n今天\n文本\n刚刚\n·\n来自 测试夹具\n\nFlowHub 界面回归：确认中文长文本、工具栏焦点和浅色主题可读性。\n\n⏎ 粘贴 · Ctrl+⏎ 复制 · F"
+    },
+    {
+      "label": "narrow-chat",
+      "width": 640,
+      "height": 600,
+      "scrollWidth": 640,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "请给一个简单的 TypeScript 示例。\n未配置模型\n思考 关闭\n新会话\n请给一个简单的 TypeScript 示例。\n\n下面是一个简短示例：\n\nconst message = \"你好，FlowHub\";\nconsole.log(message);\n"
+    },
+    {
+      "label": "narrow-json_formatter",
+      "width": 640,
+      "height": 600,
+      "scrollWidth": 640,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "JSON 格式化\n树状视图\n文本视图\n复制\n导出图片\n1\n{\n2\n  name: \"FlowHub\",\n3\n  ready: true,\n4\n  items: [\n5\n    0: {\n6\n      title: \"中转站\"\n7\n    },\n8\n    1: {\n9\n      title: \"随手记\"\n10\n    }\n11\n  ]\n12\n}"
+    },
+    {
+      "label": "clipboard-search-focus",
+      "focusVisible": true,
+      "outline": "rgb(24, 24, 27) none 3px",
+      "boxShadow": "none",
+      "parentOutline": "rgb(63, 63, 70) none 3px",
+      "parentShadow": "rgb(37, 99, 235) 0px -1px 0px 0px inset",
+      "ariaLabel": "搜索剪贴板历史"
+    },
+    {
+      "label": "reduced-motion",
+      "matched": true,
+      "animated": 0,
+      "transitioning": 0
+    },
+    {
+      "label": "workbench-1040",
+      "width": 1040,
+      "height": 720,
+      "scrollWidth": 1040,
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "工作台\n搜索应用与工具\nAlt Space\n中转站\n2\n剪贴板\n常用文件\n设计检查清单\n已保存到应用\n项目需求说明.pdf\n原文件引用\n拖入文件或文件夹，暂时放在这里\n选择文件\n文件夹\n\n文件保留原位置 · 文字和剪贴板图片由应用保存\n\n接下来要做\n全部待办\n整理本周的设计反馈\n工作\n检查浅色与深色主题中的文字对比度\n待完成\n完成上午的专注时间\n已完成\n留一"
+    },
+    {
+      "label": "workbench-640",
+      "width": 640,
+      "height": 720,
+      "scrollWidth": 640,
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "工作台\n中转站\n2\n剪贴板\n常用文件\n设计检查清单\n已保存到应用\n项目需求说明.pdf\n原文件引用\n拖入文件或文件夹，暂时放在这里\n选择文件\n文件夹\n\n文件保留原位置 · 文字和剪贴板图片由应用保存\n\n接下来要做\n全部待办\n整理本周的设计反馈\n工作\n检查浅色与深色主题中的文字对比度\n待完成\n完成上午的专注时间\n已完成\n留一段专注\n25 分钟\n25:00\n\n准"
+    },
+    {
+      "label": "workbench-dialog-640",
+      "width": 640,
+      "height": 720,
+      "scrollWidth": 640,
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "工作台\n中转站\n2\n剪贴板\n常用文件\n设计检查清单\n已保存到应用\n项目需求说明.pdf\n原文件引用\n拖入文件或文件夹，暂时放在这里\n选择文件\n文件夹\n\n文件保留原位置 · 文字和剪贴板图片由应用保存\n\n接下来要做\n全部待办\n整理本周的设计反馈\n工作\n检查浅色与深色主题中的文字对比度\n待完成\n完成上午的专注时间\n已完成\n留一段专注\n25 分钟\n25:00\n\n准"
+    },
+    {
+      "label": "workbench-dialog-keyboard",
+      "steps": [
+        {
+          "inside": true,
+          "browserChrome": false,
+          "label": "取消"
+        },
+        {
+          "inside": false,
+          "browserChrome": true,
+          "label": "browser chrome"
+        },
+        {
+          "inside": true,
+          "browserChrome": false,
+          "label": "关闭对话框"
+        },
+        {
+          "inside": true,
+          "browserChrome": false,
+          "label": "要保存的文字"
+        },
+        {
+          "inside": true,
+          "browserChrome": false,
+          "label": "取消"
+        }
+      ],
+      "closed": true,
+      "returnedToTrigger": true
+    },
+    {
+      "label": "workbench-reduced-motion",
+      "matched": true,
+      "transitioning": 0
+    },
+    {
+      "label": "narrow-password",
+      "width": 640,
+      "height": 600,
+      "scrollWidth": 640,
+      "theme": "light",
+      "font": "\"Segoe UI Variable\", \"Segoe UI\", \"Microsoft YaHei UI\", sans-serif",
+      "overflow": [],
+      "unnamedButtons": [],
+      "text": "密码保险库\n全部\n界面测试\n仅用于界面验证的超长示例条目名称，请勿作为真实账户使用\nTEST_ONLY_example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-user-example-use"
+    },
+    {
+      "label": "narrow-password-long-field-scroll",
+      "passwordLength": 730,
+      "scrollable": true,
+      "scrollHeight": 834,
+      "clientHeight": 354
+    }
+  ],
+  "errors": [],
+  "commands": [
+    "plugin:app|version",
+    "get_settings",
+    "cleanup_old_changelogs",
+    "scan_plugins",
+    "get_setting",
+    "set_setting",
+    "get_recent_apps",
+    "extract_app_icon",
+    "resize_window",
+    "search_apps",
+    "get_clipboard_history",
+    "check_version_changelog",
+    "get_llm_providers",
+    "get_latest_session",
+    "jarvis_chat_is_generating",
+    "get_session_messages",
+    "get_scene_configs",
+    "is_password_manager_unlocked",
+    "get_password_categories",
+    "get_password_entries",
+    "get_decrypted_password",
+    "get_workbench_snapshot",
+    "list_memos",
+    "get_recent_apps",
+    "get_clipboard_history",
+    "get_frequent_files",
+    "get_resident_status",
+    "get_workbench_window_state",
+    "workbench_ready",
+    "set_workbench_interaction_hold"
+  ],
+  "incrementalValidation": {
+    "scope": "password-narrow",
+    "timestamp": "2026-11-02T02:22:42.108Z"
+  },
+  "summary": {
+    "layoutCases": 30,
+    "overflowCases": [],
+    "unnamedButtons": [],
+    "runtimeErrors": 0
+  }
+}

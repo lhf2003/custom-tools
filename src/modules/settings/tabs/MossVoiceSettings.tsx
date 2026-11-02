@@ -197,7 +197,7 @@ export function MossVoiceSettings({ onBack }: MossVoiceSettingsProps) {
           title="自动语音播报"
           description="陪伴弹窗出现、聊天回复完成时自动朗读；新播报自动打断旧播报。"
         >
-          <Toggle enabled={mossTtsEnabled} onToggle={handleToggleMossTts} />
+          <Toggle label="自动语音播报" enabled={mossTtsEnabled} onToggle={handleToggleMossTts} />
         </SettingRow>
 
         <SettingRow title="音色 ID" description="Mossland 音色库卡片上点复制图标获取">

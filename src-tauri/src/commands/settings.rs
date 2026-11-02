@@ -1,10 +1,43 @@
 use crate::settings::{AppSettings, SettingsManager, ShortcutConfig, ShortcutManager};
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::{Emitter, Manager, State};
 use tauri_plugin_autostart::ManagerExt;
 
 pub struct SettingsState(pub Mutex<SettingsManager>);
 pub struct ShortcutManagerState(pub Mutex<ShortcutManager>);
+
+#[derive(Clone, serde::Serialize)]
+struct AppearanceSettings {
+    theme: String,
+    panel_alpha: f32,
+}
+
+fn publish_appearance(
+    app: &tauri::AppHandle,
+    settings: AppSettings,
+    theme_changed: bool,
+) -> Result<(), String> {
+    if theme_changed {
+        if let Err(error) = crate::window_theme::apply_main(app, &settings.theme) {
+            log::warn!("Failed to apply launcher theme: {error}");
+        }
+        if let Err(error) = crate::workbench_native::apply_theme(app, &settings.theme) {
+            log::warn!("Failed to apply workbench theme: {error}");
+        }
+        if let Err(error) = crate::system_monitor::window::apply_theme(app, &settings.theme) {
+            log::warn!("Failed to apply system monitor theme: {error}");
+        }
+    }
+    // 只广播外观字段，避免把完整设置中的凭据送到其他 WebView。
+    app.emit(
+        "appearance:changed",
+        AppearanceSettings {
+            theme: settings.theme,
+            panel_alpha: settings.panel_alpha,
+        },
+    )
+    .map_err(|error| error.to_string())
+}
 
 /// Get all settings（敏感字段脱敏——CASE-001 裁决 4「token 不出后端」）：
 /// 第三方 MCP token 只经 list_external_mcp_servers 的 has_token 通道进前端，
@@ -48,23 +81,37 @@ pub fn get_setting(state: State<'_, SettingsState>, key: String) -> Result<Optio
 /// Update a setting
 #[tauri::command]
 pub fn set_setting(
+    app_handle: tauri::AppHandle,
     state: State<'_, SettingsState>,
     key: String,
     value: String,
 ) -> Result<(), String> {
-    let manager = state.0.lock().map_err(|e| e.to_string())?;
-    manager
-        .set_setting(&key, &value)
-        .map_err(|e| e.to_string())?;
+    let appearance = {
+        let manager = state.0.lock().map_err(|e| e.to_string())?;
+        manager
+            .set_setting(&key, &value)
+            .map_err(|e| e.to_string())?;
+        matches!(key.as_str(), "theme" | "panel_alpha").then(|| manager.get_settings())
+    };
+    if let Some(settings) = appearance {
+        publish_appearance(&app_handle, settings, key == "theme")?;
+    }
 
     Ok(())
 }
 
 /// Reset all settings to defaults
 #[tauri::command]
-pub fn reset_settings(state: State<'_, SettingsState>) -> Result<(), String> {
-    let manager = state.0.lock().map_err(|e| e.to_string())?;
-    manager.reset_settings().map_err(|e| e.to_string())
+pub fn reset_settings(
+    app_handle: tauri::AppHandle,
+    state: State<'_, SettingsState>,
+) -> Result<(), String> {
+    let settings = {
+        let manager = state.0.lock().map_err(|e| e.to_string())?;
+        manager.reset_settings().map_err(|e| e.to_string())?;
+        manager.get_settings()
+    };
+    publish_appearance(&app_handle, settings, true)
 }
 
 /// Toggle always on top

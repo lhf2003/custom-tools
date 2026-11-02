@@ -102,6 +102,7 @@ function JsonEditor({
       </div>
       <textarea
         ref={textareaRef}
+        aria-label="JSON 内容"
         value={value}
         onChange={onChange}
         onScroll={onScroll}
@@ -312,15 +313,17 @@ export function JsonFormatterView() {
       className="flex flex-col h-full text-app-text-secondary panel-glass"
     >
       {/* ── Toolbar ───────────────────────────────────────────────────────── */}
-      <div className="flex items-center gap-2 px-3 py-2 border-b border-app-border flex-shrink-0">
+      <div className="ui-toolbar border-b border-app-border-subtle">
 
         {/* View mode toggle */}
-        <div className="flex items-center bg-app-bg-tertiary rounded-lg p-0.5 gap-0.5">
+        <div role="group" aria-label="JSON 显示方式" className="flex items-center bg-app-bg-hover rounded-lg p-0.5 gap-0.5">
           <button
+            type="button"
+            aria-pressed={displayMode === 'tree'}
             onClick={() => setDisplayMode('tree')}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
               displayMode === 'tree'
-                ? 'bg-white/10 text-app-text-primary'
+                ? 'bg-app-bg-active text-app-text-primary'
                 : 'text-app-text-tertiary hover:text-app-text-primary'
             }`}
           >
@@ -328,10 +331,12 @@ export function JsonFormatterView() {
             树状视图
           </button>
           <button
+            type="button"
+            aria-pressed={displayMode === 'text'}
             onClick={handleSwitchToText}
             className={`flex items-center gap-1.5 px-2.5 py-1 rounded-md text-xs font-medium transition-colors ${
               displayMode === 'text'
-                ? 'bg-white/10 text-app-text-primary'
+                ? 'bg-app-bg-active text-app-text-primary'
                 : 'text-app-text-tertiary hover:text-app-text-primary'
             }`}
           >
@@ -349,8 +354,7 @@ export function JsonFormatterView() {
               <button
                 onClick={handleExpandAll}
                 aria-label="展开全部"
-                className="flex items-center p-1.5 rounded-md text-app-text-tertiary
-                           hover:text-app-text-primary hover:bg-white/5 transition-colors"
+                className="ui-icon-button"
               >
                 <ChevronsUpDown className="w-3.5 h-3.5" />
               </button>
@@ -359,8 +363,7 @@ export function JsonFormatterView() {
               <button
                 onClick={handleCollapseAll}
                 aria-label="折叠全部"
-                className="flex items-center p-1.5 rounded-md text-app-text-tertiary
-                           hover:text-app-text-primary hover:bg-white/5 transition-colors"
+                className="ui-icon-button"
               >
                 <ChevronsDownUp className="w-3.5 h-3.5" />
               </button>
@@ -375,7 +378,7 @@ export function JsonFormatterView() {
           onClick={handleCopy}
           disabled={!hasContent}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
-                     bg-app-status-info hover:bg-blue-700 text-white
+                     bg-app-status-info hover:bg-app-status-info-deep text-white
                      transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
         >
           {copied
@@ -389,7 +392,7 @@ export function JsonFormatterView() {
           onClick={handleExportImage}
           disabled={exporting || parsedJson === null}
           className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium
-                     bg-app-bg-tertiary hover:bg-app-bg-elevated text-app-text-secondary
+                     bg-app-bg-tertiary hover:bg-app-bg-hover text-app-text-secondary
                      hover:text-app-text-primary transition-colors
                      disabled:opacity-40 disabled:cursor-not-allowed"
         >
@@ -403,8 +406,7 @@ export function JsonFormatterView() {
             onClick={handleClear}
             disabled={!hasContent}
             aria-label="清空内容"
-            className="flex items-center p-1.5 rounded-md text-app-text-tertiary
-                       hover:text-red-400 hover:bg-white/5 transition-colors
+            className="ui-icon-button hover:text-app-status-error-text
                        disabled:opacity-40 disabled:cursor-not-allowed"
           >
             <Eraser className="w-3.5 h-3.5" />

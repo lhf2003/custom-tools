@@ -32,7 +32,7 @@ export class PluginErrorBoundary extends Component<PluginErrorBoundaryProps, Plu
           <p className="text-sm text-app-text-secondary">插件加载失败</p>
           <button
             onClick={this.props.onBack}
-            className="px-3 py-1.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary bg-app-bg-elevated/50 hover:bg-app-bg-elevated transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary bg-app-bg-elevated/50 hover:bg-app-bg-hover transition-colors cursor-pointer"
           >
             返回启动器
           </button>

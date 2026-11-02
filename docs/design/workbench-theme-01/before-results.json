@@ -1,0 +1,21 @@
+{
+  "phase": "red",
+  "timestamp": "2026-11-02T02:26:52.868Z",
+  "boundary": "Production WorkbenchApp and CSS with synthetic IPC/settings in an isolated browser. Native Mica is not verified.",
+  "checks": [
+    {
+      "label": "startup-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": false,
+      "theme": null,
+      "family": null,
+      "surface": "rgba(255, 255, 255, 0.66)",
+      "foreground": "rgb(37, 42, 49)",
+      "alpha": 0.66,
+      "luminance": 1
+    }
+  ],
+  "errors": [],
+  "passed": false
+}

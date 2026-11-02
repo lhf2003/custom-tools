@@ -293,7 +293,7 @@ export function CustomSelect({
               ? 'text-app-brand-primary-light hover:bg-app-bg-hover cursor-pointer'
               : 'text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-hover cursor-pointer'
           }
-          ${isSelected ? 'bg-white/5' : ''}
+          ${isSelected ? 'bg-app-bg-active' : ''}
           ${isHighlighted ? 'bg-app-bg-hover' : ''}
         `}
       >
@@ -325,11 +325,11 @@ export function CustomSelect({
         }}
         disabled={disabled}
         className={`
-          w-full flex items-center gap-2 px-3 py-2 rounded-lg text-sm
-          border transition-all duration-200 ease-out
+          w-full min-h-8 flex items-center gap-2 px-3 py-1.5 rounded-lg text-sm
+          border transition-colors duration-150
           ${disabled
             ? 'bg-app-bg-tertiary/50 border-app-border-subtle text-app-text-disabled cursor-not-allowed'
-            : 'bg-app-bg-tertiary border-app-border text-app-text-primary hover:border-app-border-emphasis hover:bg-white/5 cursor-pointer active:scale-[0.98]'
+            : 'bg-app-bg-hover border-app-border text-app-text-primary hover:border-app-border-emphasis hover:bg-app-bg-active cursor-pointer'
           }
           ${isOpen ? 'border-app-border-emphasis' : ''}
         `}
@@ -340,7 +340,7 @@ export function CustomSelect({
         </span>
         <ChevronDown
           size={14}
-          className={`text-app-text-tertiary transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          className={`text-app-text-tertiary motion-safe:transition-transform motion-safe:duration-150 ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 

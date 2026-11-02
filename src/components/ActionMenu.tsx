@@ -47,13 +47,16 @@ export function ActionMenu({ items, label }: ActionMenuProps) {
   const trigger = (
     <button
       ref={buttonRef}
+      type="button"
+      aria-label={label ?? '更多操作'}
+      aria-expanded={isOpen}
       onClick={() => setIsOpen(!isOpen)}
-      className={`h-8 rounded-lg flex items-center justify-center transition-all duration-200 ${
+      className={`h-8 rounded-md flex items-center justify-center transition-colors duration-150 ${
         label ? 'px-2.5 gap-1 text-sm' : 'w-8'
       } ${
         isOpen
-          ? 'bg-app-bg-pressed text-app-text-primary'
-          : 'text-app-text-tertiary hover:text-app-text-primary hover:bg-app-bg-elevated/50'
+          ? 'bg-app-bg-active text-app-text-primary'
+          : 'text-app-text-tertiary hover:text-app-text-primary hover:bg-app-bg-hover'
       }`}
     >
       {label ? (
@@ -80,7 +83,7 @@ export function ActionMenu({ items, label }: ActionMenuProps) {
       {isOpen && (
         <div
           ref={menuRef}
-          className="absolute right-0 top-full mt-2 min-w-[220px] bg-app-bg-primary/80 border border-app-border rounded-xl shadow-lg z-10 animate-in fade-in slide-in-from-top-1 duration-150"
+          className="absolute right-0 top-full mt-1 min-w-[220px] bg-app-bg-elevated border border-app-border rounded-lg shadow-lg z-10"
           style={{ WebkitBackdropFilter: 'blur(20px)', backdropFilter: 'blur(20px)' }}>
           <MenuPanel items={items} onItemClick={handleItemClick} />
         </div>

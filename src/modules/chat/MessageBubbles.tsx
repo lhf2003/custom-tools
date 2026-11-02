@@ -131,10 +131,10 @@ function CodeBlock({ children, ...props }: ComponentPropsWithoutRef<'pre'>) {
         type="button"
         onClick={onCopy}
         aria-label={copied ? '已复制' : '复制代码'}
-        className={`absolute top-1.5 right-1.5 w-6 h-6 rounded-md flex items-center justify-center transition-all cursor-pointer ${
+        className={`ui-icon-button absolute top-1.5 right-1.5 ${
           copied
             ? 'opacity-100 text-emerald-400'
-            : 'opacity-0 group-hover/code:opacity-100 text-zinc-500 hover:text-zinc-300 hover:bg-white/10'
+            : 'opacity-0 group-hover/code:opacity-100 focus-visible:opacity-100 text-app-text-tertiary'
         }`}
       >
         {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}

@@ -1,0 +1,366 @@
+{
+  "phase": "green",
+  "timestamp": "2026-11-02T03:00:56.337Z",
+  "boundary": "Production WorkbenchApp with synthetic IPC/settings. Theme behavior and transparent content-layer contract only; native Mica rendering is not verified.",
+  "checks": [
+    {
+      "label": "startup-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "rgba(255, 255, 255, 0.05)",
+      "foreground": "rgb(244, 244, 245)",
+      "foregroundLuminance": 0.9052703602595934,
+      "alpha": 0.05,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "startup-light",
+      "expectedTheme": "light",
+      "expectedFamily": "light",
+      "passed": true,
+      "theme": "light",
+      "family": "light",
+      "surface": "rgba(255, 255, 255, 0.5)",
+      "foreground": "rgb(24, 24, 27)",
+      "foregroundLuminance": 0.009265898451188897,
+      "alpha": 0.5,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "light",
+      "overflow": false
+    },
+    {
+      "label": "startup-orange-sea",
+      "expectedTheme": "orange-sea",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "orange-sea",
+      "family": "dark",
+      "surface": "color(srgb 0.129412 0.156863 0.172549 / 0.85)",
+      "foreground": "rgb(245, 242, 235)",
+      "foregroundLuminance": 0.8891489723835933,
+      "alpha": 0.85,
+      "luminance": 0.020227710998416658,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "radial-gradient(140% 120% at 50% 45%, rgba(0, 0, 0, 0) 56%, rgba(10, 13, 15, 0.216) 100%), radial-gradient(120% 90% at 50% -12%, rgba(240, 120, 52, 0.23), rgba(0, 0, 0, 0) 55%), radial-gradient(130% 100% at 50% 118%, rgba(46, 130, 148, 0.243), rgba(0, 0, 0, 0) 62%), linear-gradient(rgba(85, 53, 33, 0.72) 0%, rgba(56, 73, 68, 0.72) 46%, rgba(35, 76, 89, 0.72) 100%)",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "saved-dark-cache-light",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "rgba(255, 255, 255, 0.05)",
+      "foreground": "rgb(244, 244, 245)",
+      "foregroundLuminance": 0.9052703602595934,
+      "alpha": 0.05,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "saved-dark-cache-absent",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "rgba(255, 255, 255, 0.05)",
+      "foreground": "rgb(244, 244, 245)",
+      "foregroundLuminance": 0.9052703602595934,
+      "alpha": 0.05,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "storage-light",
+      "expectedTheme": "light",
+      "expectedFamily": "light",
+      "passed": true,
+      "theme": "light",
+      "family": "light",
+      "surface": "rgba(255, 255, 255, 0.5)",
+      "foreground": "rgb(24, 24, 27)",
+      "foregroundLuminance": 0.009265898451188897,
+      "alpha": 0.5,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "light",
+      "overflow": false
+    },
+    {
+      "label": "storage-orange-sea",
+      "expectedTheme": "orange-sea",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "orange-sea",
+      "family": "dark",
+      "surface": "color(srgb 0.129412 0.156863 0.172549 / 0.85)",
+      "foreground": "rgb(245, 242, 235)",
+      "foregroundLuminance": 0.8891489723835933,
+      "alpha": 0.85,
+      "luminance": 0.020227710998416658,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "radial-gradient(140% 120% at 50% 45%, rgba(0, 0, 0, 0) 56%, rgba(10, 13, 15, 0.216) 100%), radial-gradient(120% 90% at 50% -12%, rgba(240, 120, 52, 0.23), rgba(0, 0, 0, 0) 55%), radial-gradient(130% 100% at 50% 118%, rgba(46, 130, 148, 0.243), rgba(0, 0, 0, 0) 62%), linear-gradient(rgba(85, 53, 33, 0.72) 0%, rgba(56, 73, 68, 0.72) 46%, rgba(35, 76, 89, 0.72) 100%)",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "storage-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "rgba(255, 255, 255, 0.05)",
+      "foreground": "rgb(244, 244, 245)",
+      "foregroundLuminance": 0.9052703602595934,
+      "alpha": 0.05,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "backend-event-light",
+      "expectedTheme": "light",
+      "expectedFamily": "light",
+      "passed": true,
+      "theme": "light",
+      "family": "light",
+      "surface": "rgba(255, 255, 255, 0.5)",
+      "foreground": "rgb(24, 24, 27)",
+      "foregroundLuminance": 0.009265898451188897,
+      "alpha": 0.5,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "light",
+      "overflow": false
+    },
+    {
+      "label": "backend-event-orange-sea",
+      "expectedTheme": "orange-sea",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "orange-sea",
+      "family": "dark",
+      "surface": "color(srgb 0.129412 0.156863 0.172549 / 0.85)",
+      "foreground": "rgb(245, 242, 235)",
+      "foregroundLuminance": 0.8891489723835933,
+      "alpha": 0.85,
+      "luminance": 0.020227710998416658,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "radial-gradient(140% 120% at 50% 45%, rgba(0, 0, 0, 0) 56%, rgba(10, 13, 15, 0.216) 100%), radial-gradient(120% 90% at 50% -12%, rgba(240, 120, 52, 0.23), rgba(0, 0, 0, 0) 55%), radial-gradient(130% 100% at 50% 118%, rgba(46, 130, 148, 0.243), rgba(0, 0, 0, 0) 62%), linear-gradient(rgba(85, 53, 33, 0.72) 0%, rgba(56, 73, 68, 0.72) 46%, rgba(35, 76, 89, 0.72) 100%)",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "system-start-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "rgba(255, 255, 255, 0.05)",
+      "foreground": "rgb(244, 244, 245)",
+      "foregroundLuminance": 0.9052703602595934,
+      "alpha": 0.05,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "system-switch-light",
+      "expectedTheme": "light",
+      "expectedFamily": "light",
+      "passed": true,
+      "theme": "light",
+      "family": "light",
+      "surface": "rgba(255, 255, 255, 0.5)",
+      "foreground": "rgb(24, 24, 27)",
+      "foregroundLuminance": 0.009265898451188897,
+      "alpha": 0.5,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "light",
+      "overflow": false
+    },
+    {
+      "label": "system-switch-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "rgba(255, 255, 255, 0.05)",
+      "foreground": "rgb(244, 244, 245)",
+      "foregroundLuminance": 0.9052703602595934,
+      "alpha": 0.05,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "system-to-fixed-light",
+      "expectedTheme": "light",
+      "expectedFamily": "light",
+      "passed": true,
+      "theme": "light",
+      "family": "light",
+      "surface": "rgba(255, 255, 255, 0.5)",
+      "foreground": "rgb(24, 24, 27)",
+      "foregroundLuminance": 0.009265898451188897,
+      "alpha": 0.5,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "light",
+      "overflow": false
+    },
+    {
+      "label": "fixed-light-ignores-os-dark",
+      "expectedTheme": "light",
+      "expectedFamily": "light",
+      "passed": true,
+      "theme": "light",
+      "family": "light",
+      "surface": "rgba(255, 255, 255, 0.5)",
+      "foreground": "rgb(24, 24, 27)",
+      "foregroundLuminance": 0.009265898451188897,
+      "alpha": 0.5,
+      "luminance": 1,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "none",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "light",
+      "overflow": false
+    },
+    {
+      "label": "fixed-orange-sea",
+      "expectedTheme": "orange-sea",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "orange-sea",
+      "family": "dark",
+      "surface": "color(srgb 0.129412 0.156863 0.172549 / 0.85)",
+      "foreground": "rgb(245, 242, 235)",
+      "foregroundLuminance": 0.8891489723835933,
+      "alpha": 0.85,
+      "luminance": 0.020227710998416658,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "radial-gradient(140% 120% at 50% 45%, rgba(0, 0, 0, 0) 56%, rgba(10, 13, 15, 0.216) 100%), radial-gradient(120% 90% at 50% -12%, rgba(240, 120, 52, 0.23), rgba(0, 0, 0, 0) 55%), radial-gradient(130% 100% at 50% 118%, rgba(46, 130, 148, 0.243), rgba(0, 0, 0, 0) 62%), linear-gradient(rgba(85, 53, 33, 0.72) 0%, rgba(56, 73, 68, 0.72) 46%, rgba(35, 76, 89, 0.72) 100%)",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    },
+    {
+      "label": "fixed-orange-ignores-os-light",
+      "expectedTheme": "orange-sea",
+      "expectedFamily": "dark",
+      "passed": true,
+      "theme": "orange-sea",
+      "family": "dark",
+      "surface": "color(srgb 0.129412 0.156863 0.172549 / 0.85)",
+      "foreground": "rgb(245, 242, 235)",
+      "foregroundLuminance": 0.8891489723835933,
+      "alpha": 0.85,
+      "luminance": 0.020227710998416658,
+      "shell": {
+        "background": "rgba(0, 0, 0, 0)",
+        "image": "radial-gradient(140% 120% at 50% 45%, rgba(0, 0, 0, 0) 56%, rgba(10, 13, 15, 0.216) 100%), radial-gradient(120% 90% at 50% -12%, rgba(240, 120, 52, 0.23), rgba(0, 0, 0, 0) 55%), radial-gradient(130% 100% at 50% 118%, rgba(46, 130, 148, 0.243), rgba(0, 0, 0, 0) 62%), linear-gradient(rgba(85, 53, 33, 0.72) 0%, rgba(56, 73, 68, 0.72) 46%, rgba(35, 76, 89, 0.72) 100%)",
+        "alpha": 0
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "passed": true
+}

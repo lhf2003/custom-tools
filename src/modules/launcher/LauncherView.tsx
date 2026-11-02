@@ -1,4 +1,4 @@
-import { Search, User, PenLine, Settings } from 'lucide-react';
+import { Search, PenLine, Settings, LayoutGrid } from 'lucide-react';
 import { useEffect, useState, useCallback, useRef, useMemo } from 'react';
 import { listen } from '@tauri-apps/api/event';
 import { invoke } from '@tauri-apps/api/core';
@@ -14,7 +14,7 @@ import { matchTrigger, suggestTriggers, isBuiltInPluginEnabled, type TriggerSugg
 import { getCachedIcon, setCachedIcon } from './iconCache';
 import { countSources } from '@/modules/memory/aggregation';
 import { Tooltip } from '@/components/Tooltip';
-
+import './launcher.css';
 
 interface AppItemData {
   name: string;
@@ -63,6 +63,27 @@ export function LauncherView() {
   const [recentItems, setRecentItems] = useState<AppItemData[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const [isOpeningWorkbench, setIsOpeningWorkbench] = useState(false);
+  const openingWorkbenchRef = useRef(false);
+
+  const openWorkbench = useCallback(async () => {
+    if (openingWorkbenchRef.current) return;
+    openingWorkbenchRef.current = true;
+    setIsOpeningWorkbench(true);
+    try {
+      await invoke('show_workbench');
+    } catch (error) {
+      addToast({
+        type: 'error',
+        title: '工作台打开失败',
+        message: error instanceof Error ? error.message : String(error),
+      });
+    } finally {
+      openingWorkbenchRef.current = false;
+      setIsOpeningWorkbench(false);
+    }
+  }, [addToast]);
 
   // 记忆命中探测（2026-09-02 裁决 2）：k=20 探测 + 来源聚合计数，只承载「N 个来源命中」提示，
   // 不再内嵌列表（C 分组/`s ` 模式已退役，知识页插件承接全量检索）
@@ -78,7 +99,7 @@ export function LauncherView() {
   const noteContent = (() => {
     const q = searchQuery.trim();
     if (q === '记') return '';
-    const m = q.match(/^记[\s　]+([\s\S]*)$/);
+    const m = q.match(/^记[\s\u3000]+([\s\S]*)$/);
     return m ? m[1].trim() : null;
   })();
   const isNoteMode = noteContent !== null;
@@ -293,6 +314,14 @@ export function LauncherView() {
         console.error('Failed to cleanup window:shown listener (launcher):', err);
       });
     };
+  }, []);
+
+  useEffect(() => {
+    const ownerWindow = inputRef.current?.ownerDocument.defaultView;
+    if (!ownerWindow) return;
+    const focusInput = () => inputRef.current?.focus({ preventScroll: true });
+    ownerWindow.addEventListener('launcher:focus', focusInput);
+    return () => ownerWindow.removeEventListener('launcher:focus', focusInput);
   }, []);
 
   const loadRecentItems = useCallback(async () => {
@@ -658,13 +687,14 @@ export function LauncherView() {
 
   return (
     <div
-      className="w-full h-full flex flex-col rounded-lg overflow-hidden outline-none panel-glass"
+      className={`launcher-surface panel-glass${isListView ? ' launcher-surface--list' : ''}`}
       onKeyDown={handleKeyDown}
     >
       {/* Search Bar（兼窗口拖拽区；输入框与按钮显式摘除，否则会被拖拽拦截） */}
-      <div className="w-full flex items-center px-4 py-3 search-shadow" data-tauri-drag-region>
-        <Search className="w-5 h-5 text-app-text-tertiary mr-3 flex-shrink-0" />
+      <div className="launcher-toolbar" data-tauri-drag-region>
+        <Search className="launcher-search-icon" aria-hidden="true" />
         <input
+          ref={inputRef}
           type="text"
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -675,26 +705,45 @@ export function LauncherView() {
           aria-expanded={!isNoteMode}
           aria-controls="launcher-listbox"
           aria-activedescendant={!isNoteMode && navItems.length > 0 && selectedIndex >= 0 ? `launcher-option-${selectedIndex}` : undefined}
-          className="flex-1 bg-transparent text-lg text-app-text-primary placeholder-app-text-placeholder outline-none"
+          className="launcher-search-input"
           data-tauri-drag-region={undefined}
           data-guide="launcher-search"
           autoFocus
         />
 
-        {/* Profile Button */}
+        <span className="launcher-keyboard-hint" aria-hidden="true"><kbd>Tab</kbd> AI</span>
+        <div className="launcher-toolbar-divider" aria-hidden="true" />
+        <button
+          type="button"
+          className="launcher-workbench-button"
+          onClick={() => void openWorkbench()}
+          onFocus={() => setSelectedIndex(-1)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' || event.key === ' ') event.stopPropagation();
+          }}
+          disabled={isOpeningWorkbench}
+          aria-label={isOpeningWorkbench ? '正在打开工作台' : '打开工作台'}
+          aria-busy={isOpeningWorkbench}
+          data-tauri-drag-region={undefined}
+        >
+          <LayoutGrid aria-hidden="true" />
+          <span>{isOpeningWorkbench ? '打开中…' : '工作台'}</span>
+        </button>
+
+        {/* Settings remains the existing ArrowUp navigation target. */}
         <button
           ref={settingsBtnRef}
           onClick={() => setActiveView('settings')}
           aria-label="打开设置"
-          className="ml-3 w-9 h-9 rounded-full bg-app-bg-elevated flex items-center justify-center overflow-hidden hover:bg-app-bg-pressed transition-all group flex-shrink-0"
+          className="launcher-settings-button"
           data-tauri-drag-region={undefined}
         >
-          <User className="w-4 h-4 text-app-text-secondary group-hover:text-app-text-primary transition-colors" />
+          <Settings aria-hidden="true" />
         </button>
       </div>
 
       {/* Main Content（列表模式压缩底部留白，配合 listCollapsed 精确容纳 9 行） */}
-      <div className={`w-full flex-1 px-4 overflow-hidden ${isListView ? 'pb-2' : 'pb-4'}`}>
+      <div className="launcher-content">
         {isNoteMode ? (
           <NoteActionPreview content={noteContent} />
         ) : isSuggestMode ? (
@@ -765,13 +814,13 @@ export function LauncherView() {
         ) : (
           <section className="h-full flex flex-col">
             {/* Section Header */}
-            <div className="flex items-center justify-between mb-3">
-              <h2 className="text-sm font-semibold text-app-text-tertiary">最近使用</h2>
+            <div className="launcher-section-heading">
+              <h2>最近使用</h2>
               {recentItems.length > collapsedCount && (
                 <button
                   ref={expandBtnRef}
                   onClick={() => setIsExpanded(!isExpanded)}
-                  className="text-xs text-app-text-tertiary cursor-pointer hover:text-app-text-secondary transition-colors"
+                  className="launcher-expand-button"
                 >
                   {isExpanded ? '收缩' : `展开 (${recentItems.length})`}
                 </button>
@@ -850,7 +899,7 @@ function ItemIcon({ item, size = 'md', className = '' }: { item: AppItemData; si
     loadIcon();
   }, [item.path, item.isBuiltIn, item.name]);
 
-  const tileCls = `${tileSize} rounded-lg flex items-center justify-center flex-shrink-0 group-hover:scale-105 transition-transform ${className}`;
+  const tileCls = `launcher-item-icon ${tileSize} rounded-lg flex items-center justify-center flex-shrink-0 ${className}`;
 
   // 内置工具：Lucide 图标
   if (item.isBuiltIn) {
@@ -877,7 +926,7 @@ function ItemIcon({ item, size = 'md', className = '' }: { item: AppItemData; si
   // 外部应用：已提取的图标
   if (iconData) {
     return (
-      <div className={`${tileSize} rounded-lg overflow-hidden flex-shrink-0 group-hover:scale-105 transition-transform ${className}`}>
+      <div className={`launcher-app-icon ${tileSize} rounded-lg overflow-hidden flex-shrink-0 ${className}`}>
         <img
           src={iconData}
           alt={item.name}
@@ -897,8 +946,7 @@ function ItemIcon({ item, size = 'md', className = '' }: { item: AppItemData; si
 }
 
 // Item Card Component - 网格视图的纵向卡片（图标上、名称下）
-// 选中态信号统一为白纱底 + 白色加粗文字（list-item-selected 规范），不做缩放；
-// hover 变色只作用于未选中项，避免与选中态颜色分叉（鼠标/键盘选中必须同色）
+// 鼠标和键盘共用 aria-selected 的中性选中面，图标不做高频缩放。
 function ItemCard({
   item,
   isSelected,
@@ -930,7 +978,7 @@ function ItemCard({
       role="option"
       aria-selected={isSelected}
       tabIndex={-1}
-      className={`flex flex-col items-center group py-2 rounded-lg transition-colors ${isSelected ? 'bg-white/10' : ''} ${item.animateIn ? 'animate-in fade-in slide-in-from-top-2 duration-300' : ''}`}
+      className={`launcher-item-card flex flex-col items-center group py-2 rounded-lg ${item.animateIn ? 'animate-in fade-in slide-in-from-top-2 duration-300' : ''}`}
     >
       <span className="relative">
         <ItemIcon item={item} className="mb-1.5" />
@@ -984,7 +1032,7 @@ function ItemRow({
       role="option"
       aria-selected={isSelected}
       tabIndex={-1}
-      className={`flex items-center gap-3 px-3 py-1 rounded-lg transition-colors group text-left ${isSelected ? 'bg-white/10' : ''} ${item.animateIn ? 'animate-in fade-in slide-in-from-top-2 duration-300' : ''}`}
+      className={`launcher-item-row flex items-center gap-3 px-3 py-1 rounded-lg group text-left ${item.animateIn ? 'animate-in fade-in slide-in-from-top-2 duration-300' : ''}`}
     >
       <span className="relative flex-shrink-0">
         <ItemIcon item={item} size="sm" />
@@ -1040,16 +1088,16 @@ function SearchResults({
     // 搜索失败与"未找到"是两种状态，必须分开表达
     if (searchError) {
       return (
-        <div className="text-app-text-tertiary text-center py-12">
+        <div className="launcher-empty-state" role="status">
           <p>搜索失败</p>
-          <p className="text-sm mt-2 opacity-60">{searchError}，请修改关键词重试</p>
+          <p className="launcher-empty-detail">{searchError}，请修改关键词重试</p>
         </div>
       );
     }
     return (
-      <div className="text-app-text-tertiary text-center py-12">
+      <div className="launcher-empty-state" role="status">
         <p>搜索 &quot;{query}&quot;</p>
-        <p className="text-sm mt-2 opacity-60">未找到匹配的程序</p>
+        <p className="launcher-empty-detail">未找到匹配的程序</p>
       </div>
     );
   }
@@ -1058,15 +1106,15 @@ function SearchResults({
 
   return (
     <section className="h-full flex flex-col">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold text-app-text-tertiary">
+      <div className="launcher-section-heading">
+        <h2>
           搜索结果 ({allResults.length})
         </h2>
         {showExpandButton && (
           <button
             ref={expandBtnRef}
             onClick={onToggleExpand}
-            className="text-xs text-app-text-tertiary cursor-pointer hover:text-app-text-secondary transition-colors"
+            className="launcher-expand-button"
           >
             {isExpanded ? '收缩' : `展开 (${allResults.length})`}
           </button>
@@ -1120,8 +1168,8 @@ function TriggerGrid({
 }) {
   return (
     <section className="h-full flex flex-col">
-      <div className="flex items-center justify-between mb-3">
-        <h2 className="text-sm font-semibold text-app-text-tertiary">@命令</h2>
+      <div className="launcher-section-heading">
+        <h2>@命令</h2>
       </div>
       <div
         id="launcher-listbox"

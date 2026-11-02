@@ -1,0 +1,119 @@
+{
+  "phase": "red",
+  "timestamp": "2026-11-02T02:45:48.712Z",
+  "boundary": "Production SystemMonitorApp, theme controller and CSS with synthetic IPC/settings in an isolated browser. Native Acrylic and actual sensor collection are not verified.",
+  "checks": [
+    {
+      "label": "startup-regular-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "expectedState": "normal",
+      "passed": false,
+      "theme": null,
+      "family": null,
+      "compact": false,
+      "overflow": false,
+      "styles": {
+        "panel": {
+          "background": "rgba(244, 247, 250, 0.64)",
+          "image": "none",
+          "foreground": "rgb(37, 45, 54)",
+          "colorScheme": "light",
+          "backgroundMetrics": {
+            "alpha": 0.64,
+            "luminance": 0.9265675276902599
+          },
+          "foregroundMetrics": {
+            "alpha": 1,
+            "luminance": 0.02536428701744959
+          }
+        },
+        "card": {
+          "background": "rgba(255, 255, 255, 0.6)",
+          "image": "none",
+          "foreground": "rgb(37, 45, 54)",
+          "colorScheme": "light",
+          "backgroundMetrics": {
+            "alpha": 0.6,
+            "luminance": 1
+          },
+          "foregroundMetrics": {
+            "alpha": 1,
+            "luminance": 0.02536428701744959
+          }
+        },
+        "input": {
+          "background": "rgba(255, 255, 255, 0.65)",
+          "image": "none",
+          "foreground": "rgb(89, 103, 116)",
+          "colorScheme": "light",
+          "backgroundMetrics": {
+            "alpha": 0.65,
+            "luminance": 1
+          },
+          "foregroundMetrics": {
+            "alpha": 1,
+            "luminance": 0.13085296953867273
+          }
+        },
+        "select": {
+          "background": "rgba(0, 0, 0, 0)",
+          "image": "none",
+          "foreground": "rgb(89, 103, 116)",
+          "colorScheme": "light",
+          "backgroundMetrics": {
+            "alpha": 0,
+            "luminance": 0
+          },
+          "foregroundMetrics": {
+            "alpha": 1,
+            "luminance": 0.13085296953867273
+          }
+        }
+      }
+    },
+    {
+      "label": "startup-compact-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "expectedState": "normal",
+      "passed": false,
+      "theme": null,
+      "family": null,
+      "compact": true,
+      "overflow": false,
+      "styles": {
+        "panel": {
+          "background": "rgba(244, 247, 250, 0.86)",
+          "image": "none",
+          "foreground": "rgb(37, 45, 54)",
+          "colorScheme": "light",
+          "backgroundMetrics": {
+            "alpha": 0.86,
+            "luminance": 0.9265675276902599
+          },
+          "foregroundMetrics": {
+            "alpha": 1,
+            "luminance": 0.02536428701744959
+          }
+        },
+        "metric": {
+          "background": "rgba(0, 0, 0, 0)",
+          "image": "none",
+          "foreground": "rgb(37, 45, 54)",
+          "colorScheme": "light",
+          "backgroundMetrics": {
+            "alpha": 0,
+            "luminance": 0
+          },
+          "foregroundMetrics": {
+            "alpha": 1,
+            "luminance": 0.02536428701744959
+          }
+        }
+      }
+    }
+  ],
+  "errors": [],
+  "passed": false
+}

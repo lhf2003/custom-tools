@@ -1,0 +1,29 @@
+{
+  "phase": "red",
+  "timestamp": "2026-11-02T02:59:05.251Z",
+  "boundary": "Production WorkbenchApp with synthetic IPC/settings. Theme behavior and transparent content-layer contract only; native Mica rendering is not verified.",
+  "checks": [
+    {
+      "label": "startup-dark",
+      "expectedTheme": "dark",
+      "expectedFamily": "dark",
+      "passed": false,
+      "theme": "dark",
+      "family": "dark",
+      "surface": "color(srgb 0.14902 0.14902 0.164706 / 0.85)",
+      "foreground": "rgb(244, 244, 245)",
+      "alpha": 0.85,
+      "luminance": 0.019654712640719486,
+      "shell": {
+        "background": "rgba(30, 30, 33, 0.72)",
+        "image": "none",
+        "alpha": 0.72
+      },
+      "transparentRoots": true,
+      "colorScheme": "dark",
+      "overflow": false
+    }
+  ],
+  "errors": [],
+  "passed": false
+}

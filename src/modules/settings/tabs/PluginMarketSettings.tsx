@@ -43,7 +43,7 @@ function TrustConfirmModal({
         <div className="flex justify-end gap-2">
           <button
             onClick={onCancel}
-            className="px-3 py-1.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-elevated/50 transition-colors cursor-pointer"
+            className="px-3 py-1.5 rounded-lg text-sm text-app-text-secondary hover:text-app-text-primary hover:bg-app-bg-hover transition-colors cursor-pointer"
           >
             取消
           </button>
@@ -135,7 +135,7 @@ function MoreMenu({
         ref={triggerRef}
         onClick={() => setIsOpen((v) => !v)}
         aria-label="更多操作"
-        className="w-7 h-7 rounded-lg flex items-center justify-center text-app-text-tertiary hover:text-app-text-primary hover:bg-app-bg-elevated/50 transition-colors cursor-pointer"
+        className="w-7 h-7 rounded-lg flex items-center justify-center text-app-text-tertiary hover:text-app-text-primary hover:bg-app-bg-hover transition-colors cursor-pointer"
       >
         <MoreHorizontal size={16} />
       </button>
@@ -354,6 +354,7 @@ export function PluginMarketSettings() {
                       <span className="text-xs text-app-text-disabled">已禁用</span>
                     ) : null}
                     <Toggle
+                      label={item.manifest.name}
                       enabled={item.enabled}
                       onToggle={(v) => handleToggle(item, v)}
                     />
