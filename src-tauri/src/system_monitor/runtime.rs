@@ -15,11 +15,50 @@ pub struct MonitorRuntime {
 }
 
 enum WorkerCommand {
-    Visible(bool),
+    Visible(Consumer, bool),
     Retry,
     StartFps(Option<u32>),
     StopFps,
     Shutdown,
+}
+
+#[derive(Clone, Copy)]
+enum Consumer {
+    Monitor,
+    QuickCards,
+}
+
+/// Both surfaces share hardware collection; only the full monitor owns FPS.
+#[derive(Default)]
+struct CollectionDemand {
+    monitor: bool,
+    quick_cards: bool,
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct DemandChange {
+    hardware: Option<bool>,
+    stop_fps: bool,
+}
+
+impl CollectionDemand {
+    fn hardware_active(&self) -> bool {
+        self.monitor || self.quick_cards
+    }
+
+    fn set_visible(&mut self, consumer: Consumer, visible: bool) -> DemandChange {
+        let was_active = self.hardware_active();
+        let monitor_was_visible = self.monitor;
+        match consumer {
+            Consumer::Monitor => self.monitor = visible,
+            Consumer::QuickCards => self.quick_cards = visible,
+        }
+        let active = self.hardware_active();
+        DemandChange {
+            hardware: (active != was_active).then_some(active),
+            stop_fps: monitor_was_visible && !self.monitor,
+        }
+    }
 }
 
 pub fn init(app: &AppHandle) {
@@ -49,8 +88,18 @@ pub fn init(app: &AppHandle) {
 }
 
 pub fn set_visible(app: &AppHandle, visible: bool) {
+    set_consumer_visible(app, Consumer::Monitor, visible);
+}
+
+pub fn set_quick_cards_visible(app: &AppHandle, visible: bool) {
+    set_consumer_visible(app, Consumer::QuickCards, visible);
+}
+
+fn set_consumer_visible(app: &AppHandle, consumer: Consumer, visible: bool) {
     if let Some(runtime) = app.try_state::<MonitorRuntime>() {
-        let _ = runtime.commands.send(WorkerCommand::Visible(visible));
+        let _ = runtime
+            .commands
+            .send(WorkerCommand::Visible(consumer, visible));
     }
 }
 
@@ -123,7 +172,7 @@ fn resource_path(app: &AppHandle, relative: &str) -> Result<PathBuf, String> {
 struct Worker {
     app: AppHandle,
     snapshot: Arc<Mutex<Snapshot>>,
-    visible: bool,
+    demand: CollectionDemand,
     hardware: Option<HardwareProcess>,
     fps: Option<FpsSession>,
 }
@@ -133,7 +182,7 @@ impl Worker {
         Self {
             app,
             snapshot,
-            visible: false,
+            demand: CollectionDemand::default(),
             hardware: None,
             fps: None,
         }
@@ -149,8 +198,7 @@ impl Worker {
     fn start_hardware(&mut self) {
         self.hardware = None;
         self.update(|snapshot| {
-            snapshot.collector_status = "starting".into();
-            snapshot.issues.clear();
+            reset_hardware_sample(snapshot, "starting");
         });
         match resource_path(&self.app, "monitor/FlowHub.Monitor.exe")
             .and_then(HardwareProcess::start)
@@ -166,23 +214,23 @@ impl Worker {
     fn run(mut self, commands: mpsc::Receiver<WorkerCommand>) {
         loop {
             match commands.recv_timeout(Duration::from_millis(100)) {
-                Ok(WorkerCommand::Visible(visible)) => {
-                    if visible != self.visible {
-                        self.visible = visible;
-                        if visible {
-                            self.start_hardware();
-                        } else {
+                Ok(WorkerCommand::Visible(consumer, visible)) => {
+                    let change = self.demand.set_visible(consumer, visible);
+                    if change.stop_fps {
+                        self.fps = None;
+                        self.update(|snapshot| snapshot.fps = FpsSnapshot::default());
+                    }
+                    match change.hardware {
+                        Some(true) => self.start_hardware(),
+                        Some(false) => {
                             self.hardware = None;
-                            self.fps = None;
-                            self.update(|snapshot| {
-                                snapshot.collector_status = "stopped".into();
-                                snapshot.fps = FpsSnapshot::default();
-                            });
+                            self.update(|snapshot| reset_hardware_sample(snapshot, "stopped"));
                         }
+                        None => {}
                     }
                 }
-                Ok(WorkerCommand::Retry) if self.visible => self.start_hardware(),
-                Ok(WorkerCommand::StartFps(pid)) if self.visible => {
+                Ok(WorkerCommand::Retry) if self.demand.hardware_active() => self.start_hardware(),
+                Ok(WorkerCommand::StartFps(pid)) if self.demand.monitor => {
                     self.fps = None;
                     self.update(|snapshot| {
                         snapshot.fps = FpsSnapshot {
@@ -241,6 +289,15 @@ impl Worker {
         self.hardware = None;
         self.fps = None;
     }
+}
+
+/// A new collection session must not present the previous session's reading as live.
+/// Error/stale updates keep their original timestamp until an explicit retry.
+fn reset_hardware_sample(snapshot: &mut Snapshot, status: &str) {
+    snapshot.sampled_at_ms = 0;
+    snapshot.hardware.clear();
+    snapshot.issues.clear();
+    snapshot.collector_status = status.into();
 }
 
 enum HardwareUpdate {
@@ -345,5 +402,136 @@ impl Drop for HardwareProcess {
             let _ = input.write_all(b"quit\n");
         }
         terminate_child(&mut self.child, Duration::from_millis(900));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn closing_quick_cards_keeps_the_open_monitor_collector_running() {
+        let mut demand = CollectionDemand::default();
+        assert_eq!(
+            demand.set_visible(Consumer::QuickCards, true),
+            DemandChange {
+                hardware: Some(true),
+                stop_fps: false
+            },
+        );
+        assert_eq!(
+            demand.set_visible(Consumer::Monitor, true),
+            DemandChange::default(),
+        );
+        assert_eq!(
+            demand.set_visible(Consumer::QuickCards, false),
+            DemandChange::default(),
+        );
+        assert!(demand.hardware_active());
+        assert!(demand.monitor);
+        assert_eq!(
+            demand.set_visible(Consumer::Monitor, false),
+            DemandChange {
+                hardware: Some(false),
+                stop_fps: true
+            },
+        );
+        assert!(!demand.hardware_active());
+    }
+
+    #[test]
+    fn closing_monitor_stops_fps_but_cards_keep_the_same_hardware_session() {
+        let mut demand = CollectionDemand::default();
+        assert_eq!(
+            demand.set_visible(Consumer::Monitor, true).hardware,
+            Some(true),
+        );
+        assert_eq!(
+            demand.set_visible(Consumer::QuickCards, true),
+            DemandChange::default(),
+        );
+        assert_eq!(
+            demand.set_visible(Consumer::Monitor, false),
+            DemandChange {
+                hardware: None,
+                stop_fps: true
+            },
+        );
+        assert!(demand.hardware_active());
+        assert!(
+            !demand.monitor,
+            "quick cards must not authorize a new FPS session"
+        );
+        assert_eq!(
+            demand.set_visible(Consumer::Monitor, true),
+            DemandChange::default(),
+            "reopening the monitor must not replace the cards' hardware process",
+        );
+        demand.set_visible(Consumer::Monitor, false);
+        assert_eq!(
+            demand.set_visible(Consumer::QuickCards, false),
+            DemandChange {
+                hardware: Some(false),
+                stop_fps: false
+            },
+        );
+    }
+
+    #[test]
+    fn duplicate_visibility_notifications_do_not_restart_or_stop_collection() {
+        let mut demand = CollectionDemand::default();
+        for consumer in [Consumer::Monitor, Consumer::QuickCards] {
+            assert_eq!(demand.set_visible(consumer, false), DemandChange::default());
+        }
+        demand.set_visible(Consumer::QuickCards, true);
+        for _ in 0..3 {
+            assert_eq!(
+                demand.set_visible(Consumer::QuickCards, true),
+                DemandChange::default(),
+            );
+            assert_eq!(
+                demand.set_visible(Consumer::Monitor, false),
+                DemandChange::default(),
+            );
+        }
+        assert!(demand.hardware_active());
+        demand.set_visible(Consumer::QuickCards, false);
+        assert_eq!(
+            demand.set_visible(Consumer::QuickCards, false),
+            DemandChange::default(),
+        );
+    }
+
+    #[test]
+    fn restarting_or_stopping_hardware_clears_old_samples_without_resetting_fps() {
+        for status in ["starting", "stopped"] {
+            let sample: HardwareSample = serde_json::from_str(
+                r#"{
+                "sampled_at_ms": 1000,
+                "hardware": [{ "id": "cpu/0", "name": "CPU", "kind": "cpu",
+                    "load_percent": 42.0, "temperature_c": null,
+                    "sensors": [], "cores": [] }], "issues": []
+            }"#,
+            )
+            .unwrap();
+            let mut snapshot = Snapshot {
+                sampled_at_ms: sample.sampled_at_ms,
+                hardware: sample.hardware,
+                collector_status: "stale".into(),
+                issues: vec!["采集已停止更新".into()],
+                fps: FpsSnapshot {
+                    status: "running".into(),
+                    fps: Some(60.0),
+                    ..FpsSnapshot::default()
+                },
+            };
+            reset_hardware_sample(&mut snapshot, status);
+            assert_eq!(snapshot.collector_status, status);
+            assert_eq!(snapshot.sampled_at_ms, 0);
+            assert!(snapshot.hardware.is_empty());
+            assert!(snapshot.issues.is_empty());
+            assert_eq!(snapshot.fps.status, "running");
+            assert_eq!(snapshot.fps.fps, Some(60.0));
+        }
     }
 }

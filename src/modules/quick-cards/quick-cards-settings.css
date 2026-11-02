@@ -1,0 +1,17 @@
+.qc-settings { padding: 12px; color: var(--app-text-primary); font-size: 13px; }
+.qc-settings-description { margin: 0 0 10px; color: var(--app-text-tertiary); font-size: 12px; line-height: 1.6; }
+.qc-settings-list { display: flex; flex-direction: column; gap: 2px; list-style: none; margin: 0; padding: 0; }
+.qc-settings-list li { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 6px; border-radius: 6px; }
+.qc-settings-list li:hover { background: var(--app-bg-hover); }
+.qc-settings-name { display: flex; flex: 1; flex-direction: column; min-width: 0; gap: 2px; }
+.qc-settings-name strong { font-weight: 500; }
+.qc-settings-name small, .qc-settings-order { color: var(--app-text-tertiary); font-size: 11px; }
+.qc-settings-order { font-variant-numeric: tabular-nums; width: 16px; text-align: center; }
+.qc-settings-arrow { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.qc-settings-arrow:hover:not(:disabled) { background: var(--app-bg-hover); }
+.qc-settings-arrow:disabled { opacity: .4; cursor: default; }
+.qc-settings-toggle { display: inline-flex; align-items: center; gap: 5px; min-height: 28px; font-size: 12px; cursor: pointer; }
+.qc-settings-toggle input { width: 16px; height: 16px; margin: 0; accent-color: var(--ui-focus); }
+.qc-settings-error { color: var(--app-status-error-text); font-size: 12px; }
+.qc-settings-error button { margin-left: 8px; background: transparent; border: 0; color: inherit; text-decoration: underline; cursor: pointer; }
+.qc-settings-announcement { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -23,6 +23,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         workbench: path.resolve(__dirname, 'workbench.html'),
+        'quick-cards': path.resolve(__dirname, 'quick-cards.html'),
         'system-monitor': path.resolve(__dirname, 'system-monitor.html'),
         'companion-toast': path.resolve(__dirname, 'companion-toast.html'),
         'translate-toast': path.resolve(__dirname, 'translate-toast.html'),

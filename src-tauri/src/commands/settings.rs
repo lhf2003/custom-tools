@@ -112,7 +112,8 @@ pub fn reset_settings(
         manager.reset_settings().map_err(|e| e.to_string())?;
         manager.get_settings()
     };
-    publish_appearance(&app_handle, settings, true)
+    publish_appearance(&app_handle, settings, true)?;
+    crate::quick_cards::publish_settings(&app_handle)
 }
 
 /// Toggle always on top

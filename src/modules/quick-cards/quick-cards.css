@@ -1,0 +1,89 @@
+@import '../../styles/desktop.css';
+@import '../../styles/theme.css';
+
+:root { color: var(--app-text-primary); -webkit-font-smoothing: antialiased; }
+* { box-sizing: border-box; }
+html, body, #root { width: 100%; height: 100%; margin: 0; background: transparent; }
+body { overflow: hidden; font-size: 12px; }
+button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; padding: 0; border: 0; color: inherit; background: none; font: inherit; cursor: pointer; transition: background-color var(--ui-duration), color var(--ui-duration); }
+button:disabled { cursor: default; opacity: .45; }
+h1, h2, p { margin: 0; }
+svg { flex-shrink: 0; }
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-thumb { background: var(--scrollbar-thumb); border-radius: 4px; }
+.qc-shell { position: relative; width: 100%; height: 100%; overflow: hidden; background: var(--app-material-bg); background-attachment: scroll; --qc-cards-opacity: 0; --qc-caption-opacity: 1; }
+.qc-shell[data-motion-phase='closed'] { visibility: hidden; }
+.qc-canvas { position: absolute; left: 50%; bottom: 0; width: 860px; height: 250px; transform: translateX(-50%); display: flex; flex-direction: column; padding: 0 12px; opacity: var(--qc-cards-opacity); }
+.qc-shell[data-edge='top'] .qc-canvas { top: 0; bottom: auto; }
+.qc-motion-icon { position: absolute; z-index: 2; left: var(--qc-icon-x); top: var(--qc-icon-y); transform: translate(-50%, -50%); color: var(--app-text-secondary); pointer-events: none; }
+.qc-capsule-caption { position: absolute; inset: 0; z-index: 1; display: flex; align-items: center; gap: 10px; padding: 0 13px 0 calc(var(--qc-source-icon-x, 20.5px) + 17.5px); font-size: 12px; font-weight: 400; text-align: left; white-space: nowrap; opacity: var(--qc-caption-opacity); pointer-events: auto; user-select: none; transition: none; }
+.qc-capsule-caption:disabled { opacity: var(--qc-caption-opacity); }
+.qc-shell:is([data-motion-phase='open'], [data-motion-phase='closed']) .qc-capsule-caption { visibility: hidden; pointer-events: none; }
+.qc-caption-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.qc-capsule-caption > svg:last-child { margin-left: auto; }
+.qc-shell[data-icon-only='true'] .qc-capsule-caption > * { visibility: hidden; }
+.qc-toolbar { display: flex; align-items: center; justify-content: space-between; flex: 0 0 42px; gap: 8px; }
+.qc-toolbar h1 { display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 600; }
+.qc-toolbar-icon-anchor { flex: 0 0 15px; width: 15px; height: 15px; }
+.qc-toolbar-actions { display: flex; align-items: center; gap: 3px; }
+.qc-icon-button { width: 30px; height: 30px; flex-shrink: 0; border-radius: var(--ui-control-radius); color: var(--app-text-secondary); }
+.qc-text-button { min-height: 28px; padding: 4px 7px; border-radius: var(--ui-control-radius); color: var(--app-text-secondary); font-size: 11px; white-space: nowrap; }
+.qc-icon-button:hover:not(:disabled), .qc-text-button:hover:not(:disabled) { background: var(--app-bg-hover); color: var(--app-text-primary); }
+.qc-small-button { width: 22px; height: 22px; }
+.qc-cards { display: flex; flex: 1; gap: 8px; min-height: 0; overflow-x: auto; overflow-y: hidden; padding-bottom: 4px; }
+.qc-card { display: flex; flex-direction: column; flex: 1 0 132px; min-width: 0; padding: 11px; border-radius: var(--ui-panel-radius); background: var(--app-material-surface); }
+.qc-card-heading { display: flex; align-items: center; justify-content: space-between; gap: 5px; flex: 0 0 22px; min-width: 0; }
+.qc-card-heading h2 { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; }
+.qc-card-heading h2 > svg { color: var(--app-text-secondary); }
+.qc-hardware { --qc-accent: var(--cat-blue); }
+.qc-gpu { --qc-accent: var(--cat-purple); }
+.qc-memory { --qc-accent: var(--cat-amber); }
+.qc-ring { position: relative; flex: 1; min-height: 55px; max-height: 90px; width: 88px; margin: 1px auto 0; }
+.qc-ring > svg { display: block; width: 100%; height: 100%; }
+.qc-ring circle { fill: none; stroke-width: 4; }
+.qc-ring-track { stroke: var(--app-border-default); }
+.qc-ring-value { stroke: var(--qc-accent); stroke-linecap: round; }
+.qc-ring > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.qc-ring strong { font-size: 18px; font-weight: 600; }
+.qc-ring small { font-size: 10px; color: var(--app-text-secondary); }
+.qc-device-name { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--app-text-secondary); text-align: center; font-size: 10px; line-height: 18px; }
+.qc-detail { color: var(--app-text-tertiary); font-size: 10px; line-height: 17px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qc-hardware > .qc-detail { text-align: center; }
+.qc-device-list { flex: 1; min-height: 0; overflow: auto; margin-top: 6px; padding-right: 2px; }
+.qc-device-list:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; border-radius: 3px; }
+.qc-device { margin-bottom: 9px; }
+.qc-device:last-child { margin-bottom: 0; }
+.qc-device-row { display: flex; align-items: baseline; gap: 5px; font-size: 10px; }
+.qc-device-row > span { flex: 1; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; line-height: 17px; }
+.qc-device-row > strong { font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.qc-meter { height: 4px; margin: 5px 0 3px; background: var(--app-border-default); border-radius: 4px; overflow: hidden; }
+.qc-meter > i { display: block; height: 100%; background: var(--qc-accent); }
+.qc-todos { flex-basis: 164px; }
+.qc-count { color: var(--app-text-secondary); font-variant-numeric: tabular-nums; }
+.qc-todo-list { flex: 1; min-height: 0; list-style: none; padding: 5px 0 0; margin: 0; overflow: auto; }
+.qc-todo-list li { display: flex; align-items: center; gap: 6px; min-height: 29px; }
+.qc-todo-list li > span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: 11px; }
+.qc-todo-check { position: relative; flex-shrink: 0; width: 24px; height: 26px; border-radius: 5px; }
+.qc-todo-check::before { content: ''; position: absolute; width: 13px; height: 13px; border: 1px solid var(--app-text-tertiary); border-radius: 50%; }
+.qc-todo-check > svg { opacity: 0; }
+.qc-todo-check:hover:not(:disabled) { background: var(--app-bg-hover); color: var(--app-status-success); }
+.qc-todo-check:hover:not(:disabled)::before { border-color: var(--app-status-success); }
+.qc-todo-check:hover:not(:disabled) > svg { opacity: 1; }
+.qc-todo-more { align-self: flex-start; margin-left: -6px; }
+.qc-focus { flex-basis: 164px; }
+.qc-focus-state { color: var(--app-text-tertiary); font-size: 10px; white-space: nowrap; }
+.qc-focus-time { margin-top: 13px; text-align: center; font-size: 34px; line-height: 1.2; font-weight: 500; letter-spacing: -1px; font-variant-numeric: tabular-nums; }
+.qc-focus-hint { margin-top: 4px; color: var(--app-text-tertiary); font-size: 10px; text-align: center; }
+.qc-focus-actions { display: flex; align-items: center; justify-content: center; gap: 4px; margin-top: auto; padding-top: 6px; }
+.qc-focus-toggle { min-height: 30px; padding: 4px 8px; border-radius: var(--ui-control-radius); color: var(--app-text-primary); font-size: 11px; }
+.qc-focus-toggle > svg { color: var(--app-status-success); }
+.qc-focus-toggle:hover:not(:disabled) { background: var(--app-bg-hover); }
+.qc-empty { display: flex; flex: 1; align-items: center; justify-content: center; gap: 10px; color: var(--app-text-secondary); }
+.qc-card-empty { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; gap: 7px; min-height: 0; color: var(--app-text-tertiary); font-size: 11px; }
+.qc-card-empty > svg { color: var(--app-text-secondary); }
+.qc-footer { display: flex; align-items: center; flex: 0 0 24px; min-width: 0; color: var(--app-text-tertiary); font-size: 10px; }
+.qc-footer > span { display: flex; align-items: center; gap: 5px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.qc-error { color: var(--app-status-error-text); }
+.qc-spinner { animation: qc-spin 1s linear infinite; }
+@keyframes qc-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .qc-spinner { animation: none; } }

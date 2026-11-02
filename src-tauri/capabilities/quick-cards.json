@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "quick-cards",
+  "description": "任务栏快捷卡片的事件与窗口权限",
+  "windows": ["quick-cards"],
+  "permissions": ["core:default", "core:event:default"]
+}

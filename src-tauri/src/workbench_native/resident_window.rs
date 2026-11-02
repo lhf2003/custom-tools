@@ -1,7 +1,7 @@
 //! A native, non-activating taskbar child. All calls run on the app UI thread.
 
 use std::sync::OnceLock;
-use tauri::AppHandle;
+use tauri::{AppHandle, Manager};
 use windows::{
     core::w,
     Win32::{
@@ -25,7 +25,6 @@ use super::Edge;
 use crate::workbench_data::WorkbenchResidentSummary;
 
 const CLASS_NAME: &str = "FlowHubResidentNative";
-const INK: COLORREF = COLORREF(0x002A2522);
 // winuser.h messages; TrackMouseEvent itself is in the enabled KeyboardAndMouse module.
 const WM_MOUSEHOVER: u32 = 0x02A1;
 const WM_MOUSELEAVE: u32 = 0x02A3;
@@ -34,34 +33,25 @@ static REGISTERED: OnceLock<Result<(), String>> = OnceLock::new();
 #[derive(PartialEq, Eq)]
 struct Summary {
     label: String,
-    item_count: usize,
     focus_active: bool,
 }
 
 struct ScaledResources {
     font: HFONT,
-    count_font: HFONT,
     icon_pen: HPEN,
-    arrow_pen: HPEN,
 }
 
 impl ScaledResources {
     unsafe fn new(scale: f64) -> Result<Self, String> {
         let resources = Self {
             font: make_font(scale, 12.0, 600),
-            count_font: make_font(scale, 11.0, 400),
             icon_pen: CreatePen(
                 PS_SOLID,
                 (1.5 * scale).round().max(1.0) as i32,
                 COLORREF(0x00FFFFFF),
             ),
-            arrow_pen: CreatePen(PS_SOLID, (1.5 * scale).round().max(1.0) as i32, INK),
         };
-        if resources.font.0.is_null()
-            || resources.count_font.0.is_null()
-            || resources.icon_pen.0.is_null()
-            || resources.arrow_pen.0.is_null()
-        {
+        if resources.font.0.is_null() || resources.icon_pen.0.is_null() {
             return Err("无法创建任务栏入口字体或画笔".into());
         }
         Ok(resources)
@@ -71,12 +61,7 @@ impl ScaledResources {
 impl Drop for ScaledResources {
     fn drop(&mut self) {
         unsafe {
-            delete_objects(&[
-                HGDIOBJ(self.font.0),
-                HGDIOBJ(self.count_font.0),
-                HGDIOBJ(self.icon_pen.0),
-                HGDIOBJ(self.arrow_pen.0),
-            ]);
+            delete_objects(&[HGDIOBJ(self.font.0), HGDIOBJ(self.icon_pen.0)]);
         }
     }
 }
@@ -87,19 +72,14 @@ struct Context {
     height: i32,
     scale: f64,
     expanded: bool,
+    suppressed: bool,
     edge: Edge,
     summary: Option<Summary>,
     pressed: bool,
     pointer_inside: bool,
     hover_pending: bool,
     scaled: ScaledResources,
-    background: HBRUSH,
-    hover_background: HBRUSH,
-    pressed_background: HBRUSH,
-    mark: HBRUSH,
-    focus_dot: HBRUSH,
-    outline: HPEN,
-    divider: HPEN,
+    dark: bool,
 }
 
 impl Context {
@@ -111,48 +91,30 @@ impl Context {
                 height: 0,
                 scale: 1.0,
                 expanded: false,
+                suppressed: false,
                 edge: Edge::Bottom,
                 summary: None,
                 pressed: false,
                 pointer_inside: false,
                 hover_pending: false,
                 scaled: ScaledResources::new(1.0)?,
-                background: CreateSolidBrush(COLORREF(0x00FAF7F4)),
-                hover_background: CreateSolidBrush(COLORREF(0x00FFFCFA)),
-                pressed_background: CreateSolidBrush(COLORREF(0x00F9F0EA)),
-                mark: CreateSolidBrush(COLORREF(0x00302924)),
-                focus_dot: CreateSolidBrush(COLORREF(0x00C8BD8A)),
-                outline: CreatePen(PS_SOLID, 1, COLORREF(0x00FFFFFF)),
-                divider: CreatePen(PS_SOLID, 1, COLORREF(0x00E1DAD5)),
+                dark: dark_theme(app),
             }
         };
-        if context.background.0.is_null()
-            || context.hover_background.0.is_null()
-            || context.pressed_background.0.is_null()
-            || context.mark.0.is_null()
-            || context.focus_dot.0.is_null()
-            || context.outline.0.is_null()
-            || context.divider.0.is_null()
-        {
-            return Err("无法创建任务栏入口绘制资源".into());
-        }
         Ok(context)
     }
 }
 
-impl Drop for Context {
-    fn drop(&mut self) {
-        unsafe {
-            delete_objects(&[
-                HGDIOBJ(self.background.0),
-                HGDIOBJ(self.hover_background.0),
-                HGDIOBJ(self.pressed_background.0),
-                HGDIOBJ(self.mark.0),
-                HGDIOBJ(self.focus_dot.0),
-                HGDIOBJ(self.outline.0),
-                HGDIOBJ(self.divider.0),
-            ]);
-        }
+fn dark_theme(app: &AppHandle) -> bool {
+    app.get_webview_window("quick-cards")
+        .and_then(|window| window.theme().ok())
+        == Some(tauri::Theme::Dark)
+}
+
+/// 投递到窗口线程重绘；不从设置命令线程访问绘制上下文。
+pub(super) fn refresh_theme(hwnd: HWND) {
+    unsafe {
+        let _ = PostMessageW(Some(hwnd), WM_THEMECHANGED, WPARAM(0), LPARAM(0));
     }
 }
 
@@ -177,7 +139,7 @@ unsafe fn make_font(scale: f64, size: f64, weight: i32) -> HFONT {
         DEFAULT_CHARSET,
         OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,
-        CLEARTYPE_QUALITY,
+        ANTIALIASED_QUALITY,
         DEFAULT_PITCH.0 as u32,
         w!("Microsoft YaHei UI"),
     )
@@ -238,7 +200,7 @@ pub(super) fn create(app: &AppHandle, parent: HWND) -> Result<HWND, String> {
         let hwnd = CreateWindowExW(
             WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_LAYERED,
             w!("FlowHubResidentNative"),
-            w!("FlowHub 常驻入口"),
+            w!("FlowHub 快速卡片"),
             WS_CHILD | WS_CLIPSIBLINGS,
             0,
             0,
@@ -250,10 +212,6 @@ pub(super) fn create(app: &AppHandle, parent: HWND) -> Result<HWND, String> {
             Some((&mut context as *mut Option<Box<Context>>).cast()),
         )
         .map_err(|e| format!("CreateWindowExW: {e}"))?;
-        if let Err(error) = SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA) {
-            let _ = DestroyWindow(hwnd);
-            return Err(format!("SetLayeredWindowAttributes: {error}"));
-        }
         Ok(hwnd)
     }
 }
@@ -275,7 +233,6 @@ pub(super) fn update(
     }
     let summary = summary.map(|value| Summary {
         label: value.label.clone(),
-        item_count: value.item_count,
         focus_active: value.focus_active,
     });
     unsafe {
@@ -285,7 +242,9 @@ pub(super) fn update(
         }
         let size_changed =
             (*context).width != width || (*context).height != height || (*context).scale != scale;
-        let content_changed = (*context).expanded != expanded
+        let dark = dark_theme(&(*context).app);
+        let content_changed = (*context).dark != dark
+            || (*context).expanded != expanded
             || (*context).edge != edge
             || (*context).summary != summary;
         if !size_changed && !content_changed {
@@ -296,19 +255,6 @@ pub(super) fn update(
         } else {
             None
         };
-        if size_changed {
-            // The OS takes ownership only when SetWindowRgn succeeds.
-            let diameter = (16.0 * scale).round() as i32;
-            let region = CreateRoundRectRgn(0, 0, width + 1, height + 1, diameter, diameter);
-            if region.0.is_null() {
-                return Err("无法创建任务栏入口圆角区域".into());
-            }
-            if SetWindowRgn(hwnd, Some(region), false) == 0 {
-                let error = windows::core::Error::from_win32();
-                let _ = DeleteObject(HGDIOBJ(region.0));
-                return Err(format!("SetWindowRgn: {error}"));
-            }
-        }
         if let Some(scaled) = scaled {
             (*context).scaled = scaled;
         }
@@ -316,15 +262,38 @@ pub(super) fn update(
         (*context).height = height;
         (*context).scale = scale;
         (*context).expanded = expanded;
+        (*context).suppressed = expanded;
         (*context).edge = edge;
         (*context).summary = summary;
+        (*context).dark = dark;
         if expanded && (*context).hover_pending {
             (*context).hover_pending = false;
             cancel_hover(hwnd);
         }
-        let _ = InvalidateRect(Some(hwnd), None, false);
+        render(hwnd, &*context)?;
     }
     Ok(())
+}
+
+/// 面板接管视觉时保留 alpha=1 的原入口命中区，不能直接 hide 子窗口。
+pub(super) fn set_suppressed(hwnd: HWND, suppressed: bool) -> Result<(), String> {
+    if !is_resident(hwnd) {
+        return Err("任务栏入口句柄不属于本应用".into());
+    }
+    unsafe {
+        let context = GetWindowLongPtrW(hwnd, GWLP_USERDATA) as *mut Context;
+        if context.is_null() {
+            return Err("任务栏入口上下文不可用".into());
+        }
+        (*context).suppressed = suppressed;
+        (*context).expanded = suppressed;
+        (*context).hover_pending = false;
+        cancel_hover(hwnd);
+        if !suppressed {
+            (*context).pointer_inside = false;
+        }
+        render(hwnd, &*context)
+    }
 }
 
 pub(super) fn hide(hwnd: HWND) -> Result<(), String> {
@@ -415,7 +384,17 @@ unsafe extern "system" fn window_proc(
         WM_MOUSEACTIVATE => LRESULT(MA_NOACTIVATE as isize),
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
-            paint(hwnd, &*context);
+            let mut paint = PAINTSTRUCT::default();
+            let _ = BeginPaint(hwnd, &mut paint);
+            let _ = EndPaint(hwnd, &paint);
+            if let Err(error) = render(hwnd, &*context) {
+                log::warn!("[resident-native] paint failed: {error}");
+            }
+            LRESULT(0)
+        }
+        WM_THEMECHANGED => {
+            (*context).dark = dark_theme(&(*context).app);
+            let _ = InvalidateRect(Some(hwnd), None, false);
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
@@ -444,7 +423,7 @@ unsafe extern "system" fn window_proc(
             (*context).hover_pending = false;
             if preview {
                 let app = (*context).app.clone();
-                if let Err(error) = super::show_workbench(app, Some(false)) {
+                if let Err(error) = super::request_quick_cards(app, super::OpenSource::Hover) {
                     log::warn!("[resident-native] hover preview failed: {error}");
                 }
             }
@@ -478,7 +457,7 @@ unsafe extern "system" fn window_proc(
             let _ = InvalidateRect(Some(hwnd), None, false);
             if clicked {
                 log::debug!("[resident-native] click");
-                if let Err(error) = super::toggle_workbench(app) {
+                if let Err(error) = super::toggle_quick_cards(app) {
                     log::warn!("[resident-native] click failed: {error}");
                 }
             }
@@ -516,195 +495,200 @@ unsafe fn draw_text(dc: HDC, text: &str, mut bounds: RECT) {
     }
 }
 
-unsafe fn paint(hwnd: HWND, context: &Context) {
-    let mut paint = PAINTSTRUCT::default();
-    let dc = BeginPaint(hwnd, &mut paint);
-    let mut rect = RECT::default();
-    if !dc.0.is_null() && GetClientRect(hwnd, &mut rect).is_ok() {
-        let px = |value: f64| (value * context.scale).round() as i32;
-        let background = if context.pressed {
-            context.pressed_background
-        } else if context.pointer_inside || context.expanded {
-            context.hover_background
-        } else {
-            context.background
-        };
-        FillRect(dc, &rect, background);
-        let old_brush = SelectObject(dc, HGDIOBJ(background.0));
-        let old_pen = SelectObject(dc, HGDIOBJ(context.outline.0));
-        let old_font = SelectObject(dc, HGDIOBJ(context.scaled.font.0));
-        let old_mode = SetBkMode(dc, TRANSPARENT);
-        let old_color = SetTextColor(dc, INK);
-        let _ = RoundRect(dc, 0, 0, rect.right, rect.bottom, px(16.0), px(16.0));
-
-        let with_text = rect.right >= px(100.0);
-        let full = rect.right >= px(200.0);
-        let mark_size = px(25.0);
-        let mark_x = if with_text {
-            px(9.0)
-        } else {
-            (rect.right - mark_size) / 2
-        };
-        let mark_y = (rect.bottom - mark_size) / 2;
-        SelectObject(dc, HGDIOBJ(context.mark.0));
-        SelectObject(dc, GetStockObject(NULL_PEN));
-        let _ = RoundRect(
-            dc,
-            mark_x,
-            mark_y,
-            mark_x + mark_size,
-            mark_y + mark_size,
-            px(12.0),
-            px(12.0),
-        );
-        SelectObject(dc, GetStockObject(NULL_BRUSH));
-        SelectObject(dc, HGDIOBJ(context.scaled.icon_pen.0));
-        let icon_x = mark_x + (mark_size - px(15.0)) / 2;
-        let icon_y = mark_y + (mark_size - px(15.0)) / 2;
-        for row in 0..2 {
-            for col in 0..2 {
-                let x = icon_x + col * px(9.0);
-                let y = icon_y + row * px(9.0);
-                let _ = RoundRect(dc, x, y, x + px(6.0), y + px(6.0), px(2.0), px(2.0));
-            }
+/// GDI 绘制白色灰度覆盖掩码，再转换为预乘 BGRA。
+/// 胶囊透明处显示 Explorer 自己的材质；非零薄纱保留整个胶囊的鼠标命中。
+unsafe fn render(hwnd: HWND, context: &Context) -> Result<(), String> {
+    let (width, height) = (context.width, context.height);
+    if width <= 0 || height <= 0 {
+        return Ok(());
+    }
+    let dc = CreateCompatibleDC(None);
+    if dc.0.is_null() {
+        return Err("无法创建入口绘制上下文".into());
+    }
+    let info = BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let mut bits = std::ptr::null_mut();
+    let bitmap = match CreateDIBSection(Some(dc), &info, DIB_RGB_COLORS, &mut bits, None, 0) {
+        Ok(bitmap) => bitmap,
+        Err(error) => {
+            let _ = DeleteDC(dc);
+            return Err(format!("无法创建入口像素缓冲：{error}"));
         }
-        if context
+    };
+    let old_bitmap = SelectObject(dc, HGDIOBJ(bitmap.0));
+    std::ptr::write_bytes(bits.cast::<u8>(), 0, (width * height * 4) as usize);
+    let old_font = SelectObject(dc, HGDIOBJ(context.scaled.font.0));
+    let old_pen = SelectObject(dc, HGDIOBJ(context.scaled.icon_pen.0));
+    let old_brush = SelectObject(dc, GetStockObject(NULL_BRUSH));
+    SetBkMode(dc, TRANSPARENT);
+    SetTextColor(dc, COLORREF(0x00ffffff));
+    let px = |value: f64| (value * context.scale).round() as i32;
+    let with_text = width >= px(100.0);
+    let (icon_x, icon_y, icon_size) =
+        super::layout::resident_icon_layout(width, height, context.scale);
+    for row in 0..2 {
+        for col in 0..2 {
+            let x = icon_x + col * px(9.0);
+            let y = icon_y + row * px(9.0);
+            let _ = RoundRect(dc, x, y, x + px(6.0), y + px(6.0), px(2.0), px(2.0));
+        }
+    }
+    if with_text {
+        let active_focus = context
             .summary
             .as_ref()
-            .is_some_and(|value| value.focus_active)
-        {
-            SelectObject(dc, HGDIOBJ(context.focus_dot.0));
-            SelectObject(dc, GetStockObject(NULL_PEN));
-            let _ = Ellipse(
-                dc,
-                mark_x + mark_size - px(5.0),
-                mark_y + mark_size - px(5.0),
-                mark_x + mark_size,
-                mark_y + mark_size,
-            );
-        }
-
-        if with_text {
-            let arrow_left = rect.right - px(23.0);
-            let middle = rect.bottom / 2;
-            let (tip, ends) = match context.edge {
-                Edge::Top => (middle + px(2.0), middle - px(2.0)),
-                Edge::Bottom => (middle - px(2.0), middle + px(2.0)),
-            };
-            SelectObject(dc, HGDIOBJ(context.scaled.arrow_pen.0));
-            let _ = Polyline(
-                dc,
-                &[
-                    POINT {
-                        x: arrow_left + px(3.0),
-                        y: ends,
-                    },
-                    POINT {
-                        x: arrow_left + px(7.0),
-                        y: tip,
-                    },
-                    POINT {
-                        x: arrow_left + px(11.0),
-                        y: ends,
-                    },
-                ],
-            );
-            let mut text_right = arrow_left - px(9.0);
-            if full {
-                SelectObject(dc, HGDIOBJ(context.scaled.count_font.0));
-                let count = context
-                    .summary
-                    .as_ref()
-                    .map(|value| value.item_count.to_string())
-                    .unwrap_or_else(|| "—".into());
-                let count_text: Vec<u16> = count.encode_utf16().collect();
-                let mut size = SIZE::default();
-                let _ = GetTextExtentPoint32W(dc, &count_text, &mut size);
-                let count_width = size.cx.clamp(px(8.0), px(36.0));
-                let count_left = text_right - count_width;
-                let box_left = count_left - px(20.0);
-                let divider_x = box_left - px(8.0);
-                SelectObject(dc, HGDIOBJ(context.divider.0));
-                let _ = MoveToEx(dc, divider_x, px(9.0), None);
-                let _ = LineTo(dc, divider_x, rect.bottom - px(9.0));
-                SelectObject(dc, HGDIOBJ(context.scaled.arrow_pen.0));
-                let _ = Polyline(
-                    dc,
-                    &[
-                        POINT {
-                            x: box_left,
-                            y: middle - px(3.0),
-                        },
-                        POINT {
-                            x: box_left + px(6.0),
-                            y: middle - px(6.0),
-                        },
-                        POINT {
-                            x: box_left + px(12.0),
-                            y: middle - px(3.0),
-                        },
-                        POINT {
-                            x: box_left + px(12.0),
-                            y: middle + px(4.0),
-                        },
-                        POINT {
-                            x: box_left + px(6.0),
-                            y: middle + px(7.0),
-                        },
-                        POINT {
-                            x: box_left,
-                            y: middle + px(4.0),
-                        },
-                        POINT {
-                            x: box_left,
-                            y: middle - px(3.0),
-                        },
-                        POINT {
-                            x: box_left + px(6.0),
-                            y: middle,
-                        },
-                        POINT {
-                            x: box_left + px(12.0),
-                            y: middle - px(3.0),
-                        },
-                    ],
-                );
-                let _ = MoveToEx(dc, box_left + px(6.0), middle, None);
-                let _ = LineTo(dc, box_left + px(6.0), middle + px(7.0));
-                draw_text(
-                    dc,
-                    &count,
-                    RECT {
-                        left: count_left,
-                        top: 0,
-                        right: text_right,
-                        bottom: rect.bottom,
-                    },
-                );
-                text_right = divider_x - px(9.0);
-                SelectObject(dc, HGDIOBJ(context.scaled.font.0));
-            }
-            let label = context
+            .is_some_and(|summary| summary.focus_active);
+        let label = if active_focus {
+            context
                 .summary
                 .as_ref()
-                .map(|value| value.label.as_str())
-                .unwrap_or("暂不可用");
-            draw_text(
-                dc,
-                label,
-                RECT {
-                    left: mark_x + mark_size + px(9.0),
-                    top: 0,
-                    right: text_right,
-                    bottom: rect.bottom,
+                .map(|summary| summary.label.as_str())
+                .unwrap_or("专注中")
+        } else {
+            "快速卡片"
+        };
+        let arrow_x = width - px(21.0);
+        let middle = height / 2;
+        let (tip, ends) = match context.edge {
+            Edge::Top => (middle + px(2.0), middle - px(2.0)),
+            Edge::Bottom => (middle - px(2.0), middle + px(2.0)),
+        };
+        let _ = Polyline(
+            dc,
+            &[
+                POINT {
+                    x: arrow_x,
+                    y: ends,
                 },
-            );
-        }
-        SetTextColor(dc, old_color);
-        SetBkMode(dc, BACKGROUND_MODE(old_mode as u32));
-        SelectObject(dc, old_font);
-        SelectObject(dc, old_brush);
-        SelectObject(dc, old_pen);
+                POINT {
+                    x: arrow_x + px(4.0),
+                    y: tip,
+                },
+                POINT {
+                    x: arrow_x + px(8.0),
+                    y: ends,
+                },
+            ],
+        );
+        draw_text(
+            dc,
+            label,
+            RECT {
+                left: icon_x + icon_size + px(10.0),
+                top: 0,
+                right: arrow_x - px(8.0),
+                bottom: height,
+            },
+        );
     }
-    let _ = EndPaint(hwnd, &paint);
+    let _ = GdiFlush();
+    let pixels = std::slice::from_raw_parts_mut(bits.cast::<u32>(), (width * height) as usize);
+    let base_alpha = if context.pressed {
+        42
+    } else if context.pointer_inside || context.expanded {
+        28
+    } else {
+        12
+    };
+    for y in 0..height {
+        for x in 0..width {
+            let pixel = &mut pixels[(y * width + x) as usize];
+            let coverage = ((*pixel & 255)
+                .max((*pixel >> 8) & 255)
+                .max((*pixel >> 16) & 255)) as u8;
+            *pixel = if context.suppressed {
+                composite_pixel(0, capsule_alpha(x, y, width, height, 1), context.dark)
+            } else {
+                composite_pixel(
+                    coverage,
+                    capsule_alpha(x, y, width, height, base_alpha),
+                    context.dark,
+                )
+            };
+        }
+    }
+    let size = SIZE {
+        cx: width,
+        cy: height,
+    };
+    let origin = POINT::default();
+    let blend = BLENDFUNCTION {
+        BlendOp: AC_SRC_OVER as u8,
+        BlendFlags: 0,
+        SourceConstantAlpha: 255,
+        AlphaFormat: AC_SRC_ALPHA as u8,
+    };
+    let result = UpdateLayeredWindow(
+        hwnd,
+        None,
+        None,
+        Some(&size),
+        Some(dc),
+        Some(&origin),
+        COLORREF(0),
+        Some(&blend),
+        ULW_ALPHA,
+    )
+    .map_err(|error| format!("入口透明合成失败：{error}"));
+    SelectObject(dc, old_brush);
+    SelectObject(dc, old_pen);
+    SelectObject(dc, old_font);
+    SelectObject(dc, old_bitmap);
+    let _ = DeleteObject(HGDIOBJ(bitmap.0));
+    let _ = DeleteDC(dc);
+    result
+}
+
+fn capsule_alpha(x: i32, y: i32, width: i32, height: i32, opacity: u8) -> u8 {
+    let radius = height as f64 / 2.0;
+    let dx = ((x as f64 + 0.5 - width as f64 / 2.0).abs() - (width - height) as f64 / 2.0).max(0.0);
+    let dy = y as f64 + 0.5 - radius;
+    let coverage = (radius - dx.hypot(dy) + 0.5).clamp(0.0, 1.0);
+    (coverage * opacity as f64).round() as u8
+}
+
+fn composite_pixel(coverage: u8, base_alpha: u8, dark: bool) -> u32 {
+    let foreground = coverage as u32;
+    let background = (base_alpha as u32 * (255 - foreground) + 127) / 255;
+    let alpha = foreground + background;
+    let ink = if dark { 245 } else { 28 };
+    let base = if dark { 255 } else { 0 };
+    let channel = (foreground * ink + background * base + 127) / 255;
+    (alpha << 24) | (channel << 16) | (channel << 8) | channel
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn capsule_retains_hit_area_but_leaves_corners_transparent() {
+        assert_eq!(capsule_alpha(0, 0, 236, 32, 12), 0);
+        assert_eq!(capsule_alpha(118, 16, 236, 32, 12), 12);
+    }
+
+    #[test]
+    fn antialias_pixels_are_premultiplied_and_theme_aware() {
+        for dark in [false, true] {
+            for coverage in [0, 64, 128, 255] {
+                let pixel = composite_pixel(coverage, 12, dark);
+                assert!(pixel & 255 <= pixel >> 24);
+                assert!(pixel >> 24 >= 12);
+            }
+        }
+        assert_eq!(composite_pixel(0, 0, true), 0);
+        assert_eq!(composite_pixel(255, 12, false), 0xff1c1c1c);
+        assert_eq!(composite_pixel(255, 12, true), 0xfff5f5f5);
+    }
 }

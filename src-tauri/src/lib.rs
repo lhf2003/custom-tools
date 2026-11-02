@@ -81,6 +81,7 @@ pub mod settings;
 pub mod translate;
 pub mod voice;
 pub mod workbench_data;
+pub mod quick_cards;
 pub mod workbench_native;
 pub mod system_monitor;
 mod window_theme;
@@ -505,8 +506,8 @@ pub fn run() {
             // Moss 语音播报:当前播报句柄(音频流按次开关,跟随系统默认设备)
             app.manage(moss::tts::TtsState::new());
 
-            workbench_native::init(app.handle());
             system_monitor::init(app.handle());
+            workbench_native::init(app.handle());
             log::info!("Application setup completed");
             Ok(())
         })
@@ -534,14 +535,21 @@ pub fn run() {
             workbench_data::workbench_save_note,
             workbench_data::workbench_focus_action,
             workbench_native::show_workbench,
-            workbench_native::hide_workbench,
+            workbench_native::minimize_workbench,
             workbench_native::toggle_workbench,
             workbench_native::set_workbench_pinned,
             workbench_native::get_resident_status,
             workbench_native::get_workbench_window_state,
             workbench_native::set_resident_enabled,
             workbench_native::workbench_ready,
-            workbench_native::set_workbench_interaction_hold,
+            workbench_native::quick_cards_ready,
+            workbench_native::show_quick_cards,
+            workbench_native::hide_quick_cards,
+            workbench_native::get_quick_cards_window_state,
+            workbench_native::get_quick_cards_motion,
+            workbench_native::set_quick_cards_reduced_motion,
+            quick_cards::get_quick_cards_settings,
+            quick_cards::set_quick_cards_settings,
             system_monitor::window::show_system_monitor,
             system_monitor::window::hide_system_monitor,
             system_monitor::window::system_monitor_ready,

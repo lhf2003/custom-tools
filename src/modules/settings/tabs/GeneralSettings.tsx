@@ -2,6 +2,7 @@ import { type CSSProperties } from 'react';
 import { useSettingsStore } from '@/stores/settingsStore';
 import { SettingGroup, SettingRow, Toggle } from '../components/SettingsPrimitives';
 import { Check, LayoutGrid, List } from 'lucide-react';
+import { QuickCardsSettings } from '@/modules/quick-cards/QuickCardsSettings';
 
 /* ==================== 主题卡片 ==================== */
 
@@ -209,6 +210,7 @@ export function GeneralSettings() {
     auto_update,
     debug_mode,
     game_mode_mute,
+    theme,
     toggleAlwaysOnTop,
     toggleHideOnBlur,
     setStartupLaunch,
@@ -235,9 +237,9 @@ export function GeneralSettings() {
         <SettingRow title="失去焦点时隐藏" description="点击窗口外部自动隐藏，保持桌面整洁">
           <Toggle label="失去焦点时隐藏" enabled={hide_on_blur} onToggle={toggleHideOnBlur} />
         </SettingRow>
-        <SettingRow title="主题与浮窗不透明度" description="调整橘子海和提示浮窗的背景；深浅外观使用系统材质，不受此项影响">
+        {theme === 'orange-sea' && <SettingRow title="主题与浮窗不透明度" description="调整橘子海和提示浮窗的背景；深浅外观由系统材质控制">
           <PanelAlphaSlider />
-        </SettingRow>
+        </SettingRow>}
       </SettingGroup>
 
       <SettingGroup title="外观">
@@ -245,6 +247,10 @@ export function GeneralSettings() {
           <LauncherViewSwitch />
         </SettingRow>
         <ThemeSelector />
+      </SettingGroup>
+
+      <SettingGroup title="任务栏快捷卡片">
+        <QuickCardsSettings />
       </SettingGroup>
 
       <SettingGroup title="系统">

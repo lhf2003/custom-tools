@@ -19,7 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SWP_SHOWWINDOW,
 };
 
-/// 悬停预览及编辑保护期间延迟的 blur 共用跨窗口指针判断。
+/// 快速卡片的悬停预览及失焦收起共用跨窗口指针判断，允许跨越入口与面板的间隔。
 pub(super) fn start_hover_monitor(
     app: AppHandle,
     shared: Arc<Mutex<Shared>>,
@@ -30,47 +30,88 @@ pub(super) fn start_hover_monitor(
         .spawn(move || {
             let _dpi = unsafe { DpiContext::new(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
             let mut outside_since: Option<Instant> = None;
+            let pending = Arc::new(AtomicBool::new(false));
             while !stop.load(Ordering::Acquire) {
-                let watch = shared
+                let (visible, closing, armed, grace, revision) = shared
                     .lock()
-                    .map(|s| {
-                        s.window.visible
-                            && (s.hover_open || s.blur_pending)
-                            && !s.window.pinned
-                            && !s.interaction_hold
-                            && s.ignore_blur_until
-                                .map(|until| Instant::now() >= until)
-                                .unwrap_or(true)
+                    .map(|state| {
+                        (
+                            state.quick_window.visible,
+                            state.motion.phase == motion::Phase::Closing,
+                            state.reopen_armed,
+                            state
+                                .ignore_blur_until
+                                .is_some_and(|until| Instant::now() < until),
+                            state.motion.revision,
+                        )
                     })
-                    .unwrap_or(false);
-                if watch && pointer_outside(&shared) == Some(true) {
-                    let since = outside_since.get_or_insert_with(Instant::now);
-                    if since.elapsed() >= Duration::from_millis(350) {
-                        let app_main = app.clone();
-                        let shared_main = shared.clone();
-                        let _ = app.run_on_main_thread(move || {
-                            let still_preview = shared_main
-                                .lock()
-                                .map(|s| {
-                                    s.window.visible
-                                        && (s.hover_open || s.blur_pending)
-                                        && !s.window.pinned
-                                        && !s.interaction_hold
-                                        && s.ignore_blur_until
-                                            .map(|until| Instant::now() >= until)
-                                            .unwrap_or(true)
-                                })
-                                .unwrap_or(false);
-                            if still_preview && pointer_outside(&shared_main) == Some(true) {
-                                let _ = hide_now(&app_main);
-                            }
-                        });
-                        outside_since = None;
+                    .unwrap_or((false, false, false, false, 0));
+                let outside = if visible {
+                    pointer_outside(&shared)
+                } else {
+                    None
+                };
+                if closing && outside == Some(true) {
+                    if let Ok(mut state) = shared.lock() {
+                        state.reopen_armed = true;
                     }
+                }
+                let reopen = visible && closing && armed && outside == Some(false);
+                let dismiss = if visible && !closing && !grace && outside == Some(true) {
+                    outside_since.get_or_insert_with(Instant::now).elapsed()
+                        >= Duration::from_millis(350)
                 } else {
                     outside_since = None;
+                    false
+                };
+                if (reopen || dismiss) && !pending.swap(true, Ordering::AcqRel) {
+                    let app_main = app.clone();
+                    let shared_main = shared.clone();
+                    let pending_main = pending.clone();
+                    if app
+                        .run_on_main_thread(move || {
+                            if shared_main
+                                .lock()
+                                .map(|state| state.motion.revision != revision)
+                                .unwrap_or(true)
+                            {
+                                pending_main.store(false, Ordering::Release);
+                                return;
+                            }
+                            let outside = pointer_outside(&shared_main);
+                            let (visible, closing, armed, grace) = shared_main
+                                .lock()
+                                .map(|state| {
+                                    (
+                                        state.quick_window.visible,
+                                        state.motion.phase == motion::Phase::Closing,
+                                        state.reopen_armed,
+                                        state
+                                            .ignore_blur_until
+                                            .is_some_and(|until| Instant::now() < until),
+                                    )
+                                })
+                                .unwrap_or((false, false, false, false));
+                            if visible && closing && armed && outside == Some(false) {
+                                let _ = request_quick_cards(app_main.clone(), OpenSource::Hover);
+                            } else if visible && !closing && !grace && outside == Some(true) {
+                                let _ = begin_quick_cards_close(&app_main, true);
+                            }
+                            pending_main.store(false, Ordering::Release);
+                        })
+                        .is_err()
+                    {
+                        break;
+                    }
+                    outside_since = None;
                 }
-                std::thread::sleep(Duration::from_millis(if watch { 50 } else { 150 }));
+                std::thread::sleep(Duration::from_millis(if closing {
+                    16
+                } else if visible {
+                    40
+                } else {
+                    100
+                }));
             }
         })
     {
@@ -79,27 +120,40 @@ pub(super) fn start_hover_monitor(
 }
 
 fn pointer_outside(shared: &Arc<Mutex<Shared>>) -> Option<bool> {
-    let (handle, resident) = {
+    let (handle, source, destination, edge) = {
         let state = shared.lock().ok()?;
         (
-            state.workbench_handle,
-            if state.status.available {
-                state.status.bounds
-            } else {
-                None
-            },
+            state.quick_cards_handle,
+            state.motion.source,
+            state.motion.destination,
+            state.motion.edge,
         )
     };
     let mut cursor = POINT::default();
-    let mut workbench = RECT::default();
+    let mut current = RECT::default();
     unsafe {
         GetCursorPos(&mut cursor).ok()?;
-        GetWindowRect(HWND(handle as *mut c_void), &mut workbench).ok()?;
+        GetWindowRect(HWND(handle as *mut c_void), &mut current).ok()?;
     }
     let inside = |r: PixelRect| {
         cursor.x >= r.x && cursor.x < r.right() && cursor.y >= r.y && cursor.y < r.bottom()
     };
-    Some(!inside(rect(workbench)) && !resident.map(inside).unwrap_or(false))
+    let (top, bottom) = if edge == Edge::Bottom {
+        (destination.bottom(), source.y)
+    } else {
+        (source.bottom(), destination.y)
+    };
+    let bridge = PixelRect {
+        x: source.x,
+        y: top,
+        width: source.width,
+        height: (bottom - top).max(0),
+    };
+    Some(
+        ![source, destination, rect(current), bridge]
+            .into_iter()
+            .any(inside),
+    )
 }
 
 struct Snapshot {
@@ -552,17 +606,17 @@ fn apply_snapshot(
         }
         .map_err(|e| format!("任务栏入口布局失败：{e}"))?;
     }
-    let (expanded, reposition_workbench) = {
+    let (expanded, reposition_quick_cards) = {
         let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;
-        let changed = state.status.bounds != Some(bounds);
         state.status.bounds = Some(bounds);
         state.status.density = density;
         state.status.available = true;
         state.status.reason = None;
-        (
-            state.window.visible,
-            changed && state.window.visible && !state.window.pinned,
-        )
+        state.caption = summary
+            .filter(|value| value.focus_active)
+            .map(|value| value.label.clone())
+            .unwrap_or_else(|| "快速卡片".into());
+        (state.quick_window.visible, state.quick_window.visible)
     };
     resident_window::update(
         hwnd,
@@ -593,19 +647,8 @@ fn apply_snapshot(
             .map_err(|e| format!("任务栏入口显示层级调整失败：{e}"))?;
         }
     }
-    if reposition_workbench {
-        // 布局变化只更新位置，不把焦点从用户当前输入窗口抢回来。
-        let saved_activate = {
-            let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;
-            let activate = state.activate_when_ready;
-            state.activate_when_ready = false;
-            activate
-        };
-        let result = show_now(app);
-        if let Ok(mut state) = shared.lock() {
-            state.activate_when_ready = saved_activate;
-        }
-        result?;
+    if reposition_quick_cards {
+        update_quick_cards_placement(app)?;
     }
     Ok(())
 }

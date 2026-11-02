@@ -13,6 +13,7 @@ import type { ResidentStatus, WorkbenchWindowState } from './native';
 import type { ClipboardItemData } from '../clipboard/types';
 import { useNativeQuery } from '@/hooks/useNativeQuery';
 import { formatFocusTime, remainingFocusSeconds } from './focus';
+import { QuickCardsSettings } from '@/modules/quick-cards/QuickCardsSettings';
 
 interface Memo { id: number; content: string; status: 'pending' | 'done' | 'dismissed'; due_date: string | null; tag: string | null }
 interface RecentApp { name: string; path: string; icon: string | null; pinyin_initials: string }
@@ -61,7 +62,6 @@ export function WorkbenchApp() {
   const [now, setNow] = useState(Date.now());
   const [note, setNote] = useState('');
   const [noteState, setNoteState] = useState<'saved' | 'dirty' | 'saving' | 'error'>('saved');
-  const [noteFocused, setNoteFocused] = useState(false);
   const noteDraft = useRef('');
   const noteSaved = useRef('');
   const noteSaving = useRef<Promise<boolean> | null>(null);
@@ -69,34 +69,7 @@ export function WorkbenchApp() {
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const operation = useRef(false);
   const nativeDialog = useRef(false);
-  const interactionHolds = useRef(new Set<string>());
-  const holdQueue = useRef<Promise<void>>(Promise.resolve());
   const { refresh: refreshSnapshot } = snapshot;
-
-  const syncInteractionHold = useCallback(() => {
-    const hold = interactionHolds.current.size > 0;
-    const pending = holdQueue.current.catch(() => undefined).then(() => invoke<void>('set_workbench_interaction_hold', { hold }));
-    holdQueue.current = pending;
-    return pending;
-  }, []);
-  const setInteractionHold = useCallback((reason: string, held: boolean) => {
-    if (interactionHolds.current.has(reason) === held) return holdQueue.current;
-    if (held) interactionHolds.current.add(reason); else interactionHolds.current.delete(reason);
-    return syncInteractionHold();
-  }, [syncInteractionHold]);
-
-  useEffect(() => {
-    void setInteractionHold('editor', noteFocused || noteState !== 'saved').catch((reason) => setError(String(reason)));
-  }, [noteFocused, noteState, setInteractionHold]);
-  useEffect(() => {
-    void setInteractionHold('dialog', dialog !== null).catch((reason) => setError(String(reason)));
-  }, [dialog, setInteractionHold]);
-  useEffect(() => {
-    void setInteractionHold('operation', busy).catch((reason) => setError(String(reason)));
-  }, [busy, setInteractionHold]);
-  useEffect(() => {
-    if (windowState.data?.visible) void syncInteractionHold().catch((reason) => setError(String(reason)));
-  }, [windowState.data, syncInteractionHold]);
 
   useEffect(() => {
     const content = snapshot.data?.quick_note.content;
@@ -139,7 +112,7 @@ export function WorkbenchApp() {
   }, [refreshSnapshot]);
 
   useEffect(() => {
-    const onBlur = () => { setNoteFocused(false); void saveNote(); };
+    const onBlur = () => { void saveNote(); };
     window.addEventListener('blur', onBlur);
     return () => window.removeEventListener('blur', onBlur);
   }, [saveNote]);
@@ -166,8 +139,7 @@ export function WorkbenchApp() {
     if (nativeDialog.current || operation.current) return;
     if (await saveNote()) {
       if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
-      setNoteFocused(false);
-      await run(() => invoke('hide_workbench'));
+      await run(() => invoke('minimize_workbench'));
     }
   }, [run, saveNote]);
 
@@ -234,7 +206,6 @@ export function WorkbenchApp() {
     if (nativeDialog.current || operation.current) return;
     nativeDialog.current = true;
     try {
-      await setInteractionHold('native-dialog', true);
       const selected = await open({ multiple: !item, directory, title: item ? '重新定位原文件' : directory ? '选择要暂存的文件夹' : '选择要暂存的文件' });
       if (!selected) return;
       const paths = Array.isArray(selected) ? selected : [selected];
@@ -245,7 +216,6 @@ export function WorkbenchApp() {
     } catch (reason) { setError(String(reason)); }
     finally {
       nativeDialog.current = false;
-      await setInteractionHold('native-dialog', false).catch((reason) => setError(String(reason)));
     }
   }
 
@@ -281,9 +251,9 @@ export function WorkbenchApp() {
       <div className="wb-window-actions">
         <button className="wb-icon-button" aria-label="打开系统监控" title="系统监控 · 重新打开可恢复鼠标操作" onClick={() => { void run(() => invoke('show_system_monitor')); }}><Activity size={17} /></button>
         <button className="wb-icon-button" aria-label="工作台设置" title="工作台设置" onClick={() => setDialog({ kind: 'settings' })}><Settings size={17} /></button>
-        <button className="wb-icon-button" aria-label={pinned ? '取消固定展开' : '固定展开'} aria-pressed={pinned} title={pinned ? '取消固定展开' : '固定展开'} onClick={() => { void run(() => invoke('set_workbench_pinned', { pinned: !pinned })); }}><Pin size={17} /></button>
+        <button className="wb-icon-button" aria-label={pinned ? '取消工作台置顶' : '工作台置顶'} aria-pressed={pinned} title={pinned ? '取消工作台置顶' : '工作台置顶'} onClick={() => { void run(() => invoke('set_workbench_pinned', { pinned: !pinned })); }}><Pin size={17} /></button>
         <span className="wb-divider" />
-        <button className="wb-icon-button" aria-label="收起工作台" title="收起 · Esc" onClick={() => { void closeWorkbench(); }}><Minus size={18} /></button>
+        <button className="wb-icon-button" aria-label="最小化工作台" title="最小化到任务栏 · Esc" onClick={() => { void closeWorkbench(); }}><Minus size={18} /></button>
       </div>
     </header>
 
@@ -342,7 +312,7 @@ export function WorkbenchApp() {
 
       <div className="wb-lower-grid">
         <section className="wb-focus wb-widget" aria-label="专注计时"><div className="wb-widget-heading"><h2>留一段专注</h2><span>{focusing ? '进行中' : completed ? '已完成' : focus?.status === 'paused' ? '已暂停' : '25 分钟'}</span></div><div className="wb-focus-time" aria-live="off">{focus ? formatFocusTime(seconds) : '—:—'}</div><p>{focusing ? '把注意力，留给眼前这一件事。' : completed ? '这一段完成了，起身休息一下。' : '准备好了，就从这一刻开始。'}</p><div className="wb-focus-actions"><button className="wb-focus-primary" disabled={busy || !focus} onClick={() => { void run(() => invoke('workbench_focus_action', { action: focusing ? 'pause' : focus?.status === 'paused' ? 'resume' : 'start' })); }}>{focusing ? <Pause size={15} /> : <Play size={15} />}{focusing ? '暂停专注' : focus?.status === 'paused' ? '继续专注' : completed ? '再来一段' : '开始专注'}</button><button className="wb-icon-button" title="重置为 25 分钟" aria-label="重置专注计时" disabled={busy || !focus} onClick={() => { void run(() => invoke('workbench_focus_action', { action: 'reset' })); }}><RotateCcw size={16} /></button></div></section>
-        <section className="wb-note wb-widget" aria-label="随手记"><div className="wb-widget-heading"><h2>随手记</h2><StickyNote size={16} /></div><textarea aria-label="便签内容，编辑后自动保存" placeholder="记下突然想到的事…" maxLength={20000} value={note} disabled={!snapshot.data} onFocus={() => setNoteFocused(true)} onBlur={() => { setNoteFocused(false); void saveNote(); }} onChange={(event) => { noteDraft.current = event.target.value; setNote(event.target.value); setNoteState('dirty'); if (noteTimer.current) clearTimeout(noteTimer.current); noteTimer.current = setTimeout(() => { void saveNote(); }, 700); }} /><div className="wb-note-footer"><span role="status">{!snapshot.data ? '等待连接' : noteState === 'saved' ? '已保存到本机' : noteState === 'saving' ? '正在保存…' : noteState === 'error' ? '保存失败' : '编辑中'}</span>{noteState === 'error' ? <button className="wb-text-button" onClick={() => { void saveNote(); }}>重试保存</button> : <span>{Array.from(note).length} 字</span>}</div></section>
+        <section className="wb-note wb-widget" aria-label="随手记"><div className="wb-widget-heading"><h2>随手记</h2><StickyNote size={16} /></div><textarea aria-label="便签内容，编辑后自动保存" placeholder="记下突然想到的事…" maxLength={20000} value={note} disabled={!snapshot.data} onBlur={() => { void saveNote(); }} onChange={(event) => { noteDraft.current = event.target.value; setNote(event.target.value); setNoteState('dirty'); if (noteTimer.current) clearTimeout(noteTimer.current); noteTimer.current = setTimeout(() => { void saveNote(); }, 700); }} /><div className="wb-note-footer"><span role="status">{!snapshot.data ? '等待连接' : noteState === 'saved' ? '已保存到本机' : noteState === 'saving' ? '正在保存…' : noteState === 'error' ? '保存失败' : '编辑中'}</span>{noteState === 'error' ? <button className="wb-text-button" onClick={() => { void saveNote(); }}>重试保存</button> : <span>{Array.from(note).length} 字</span>}</div></section>
         <section className="wb-launch wb-widget wb-surface" aria-label="快捷打开"><div className="wb-widget-heading"><h2>快捷打开</h2><button className="wb-icon-button" aria-label="搜索更多应用" onClick={() => { void run(() => invoke('show_launcher')); }}><Search size={17} /></button></div>{recentApps.error ? <div className="wb-empty"><p>常用应用加载失败</p><button className="wb-text-button" onClick={() => { void recentApps.refresh(); }}>重试</button></div> : !recentApps.data ? <div className="wb-empty" role="status"><Loader2 className="wb-spinner" size={22} /><p>正在读取最近应用…</p></div> : !recentApps.data.length ? <div className="wb-empty"><LayoutGrid size={27} strokeWidth={1.3} /><p>最近打开的应用，会留在这里</p><button className="wb-text-button" onClick={() => { void run(() => invoke('show_launcher')); }}>搜索应用 <ArrowUpRight size={14} /></button></div> : <div className="wb-app-grid">{recentApps.data.map((app) => <button key={app.path} title={app.name} onClick={() => { void run(() => app.path.startsWith('builtin://') ? invoke('workbench_open_main_view', { view: app.path.slice(10) }) : invoke('launch_app', { path: app.path, name: app.name })); }}>{app.icon ? <img src={app.icon} alt="" width={30} height={30} /> : <span className="wb-app-placeholder"><LayoutGrid size={23} /></span>}<span>{app.name}</span></button>)}</div>}</section>
       </div>
     </main>
@@ -352,6 +322,6 @@ export function WorkbenchApp() {
     {dialog?.kind === 'text' && <MaterialDialog busy={busy} error={error} title="收进一段文字" onClose={() => setDialog(null)}><form onSubmit={(event) => { event.preventDefault(); if (!text.trim()) return; void run(() => invoke('workbench_add_text', { text }), '已收进中转站').then((saved) => { if (saved) { setDialog((current) => current === dialog ? null : current); setSource('stash'); } }); }}><textarea className="wb-text-entry" aria-label="要保存的文字" disabled={busy} value={text} onChange={(event) => setText(event.target.value)} placeholder="想法、链接，或稍后要用的内容…" maxLength={100000} /><div className="wb-dialog-actions"><button type="button" className="wb-button" disabled={busy} onClick={() => setDialog(null)}>取消</button><button className="wb-button primary" disabled={busy || !text.trim()}>保存</button></div></form></MaterialDialog>}
     {dialog?.kind === 'remove' && <MaterialDialog busy={busy} error={error} title="从中转站移除" onClose={() => setDialog(null)}><div className="wb-dialog-body"><p>{dialog.item.title}</p><p className="wb-secondary">{dialog.item.kind === 'file' ? '只移除这条引用，原文件保持原位置。' : '这条内容保存在应用内，移除后不能恢复。'}</p></div><div className="wb-dialog-actions"><button className="wb-button" disabled={busy} onClick={() => setDialog(null)}>取消</button><button className="wb-button danger" disabled={busy} onClick={() => { void run(() => invoke('workbench_remove_item', { id: dialog.item.id }), '已移除').then((removed) => { if (removed) setDialog((current) => current === dialog ? null : current); }); }}>移除</button></div></MaterialDialog>}
     {dialog?.kind === 'detail' && <MaterialDialog busy={busy} error={error} title={dialog.item.is_missing ? (dialog.item.kind === 'file' ? '重新定位文件引用' : '已保存的图片丢失') : dialog.item.title} onClose={() => setDialog(null)}><div className="wb-dialog-body">{dialog.item.kind === 'image' && dialog.item.path && !dialog.item.is_missing ? <img className="wb-preview-image" src={convertFileSrc(dialog.item.path)} alt={dialog.item.title} /> : <p className="wb-preview-text">{dialog.item.text ?? dialog.item.path}</p>}{dialog.item.is_missing && <p className="wb-secondary">{dialog.item.kind === 'file' ? '原位置已不可用，请选择新的文件或文件夹位置。' : '应用保存的图片已不存在，请从剪贴板重新收纳图片。'}</p>}</div><div className="wb-dialog-actions">{dialog.item.is_missing && dialog.item.kind === 'file' ? <><button className="wb-button" disabled={busy} onClick={() => { void chooseFiles(dialog.item, true); }}>选择文件夹</button><button className="wb-button primary" disabled={busy} onClick={() => { void chooseFiles(dialog.item); }}>选择文件</button></> : dialog.item.text && <button className="wb-button primary" disabled={busy} onClick={() => { void run(() => invoke('copy_text_to_clipboard', { text: dialog.item.text }), '已复制'); }}><Copy size={15} />复制文字</button>}</div></MaterialDialog>}
-    {dialog?.kind === 'settings' && <MaterialDialog busy={busy} error={error} title="工作台与常驻入口" onClose={() => setDialog(null)}><div className="wb-dialog-body"><label className="wb-setting" htmlFor="wb-resident-enabled" aria-label="任务栏内常驻入口"><span><strong>任务栏内常驻入口</strong><small>实验性功能 · 自动跟随主任务栏的位置与可用空间</small></span><input id="wb-resident-enabled" type="checkbox" checked={resident.data?.enabled ?? false} disabled={busy || !resident.data} onChange={(event) => { void run(() => invoke('set_resident_enabled', { enabled: event.target.checked })); }} /></label><p className="wb-secondary">{resident.data?.reason || (resident.data?.available ? '入口已嵌入主任务栏。Windows 更新后可能需要适配。' : '正在连接任务栏。')}</p><div className="wb-setting"><span><strong>快捷搜索</strong><small>独立打开应用、工具和插件</small></span><kbd>Alt Space</kbd></div><p className="wb-secondary">空间不足时自动缩小入口；无法安全放置时隐藏入口，不覆盖任务栏按钮。</p></div><div className="wb-dialog-actions"><button className="wb-button" onClick={() => { void run(() => invoke('workbench_open_main_view', { view: 'settings' })); }}>全部设置 <ArrowUpRight size={14} /></button><button className="wb-button primary" disabled={busy} onClick={() => setDialog(null)}>完成</button></div></MaterialDialog>}
+    {dialog?.kind === 'settings' && <MaterialDialog busy={busy} error={error} title="工作台与快捷卡片" onClose={() => setDialog(null)}><div className="wb-dialog-body"><label className="wb-setting" htmlFor="wb-resident-enabled" aria-label="任务栏内常驻入口"><span><strong>任务栏内常驻入口</strong><small>悬停展开快捷卡片，点击可操作；移开自动收起</small></span><input id="wb-resident-enabled" type="checkbox" checked={resident.data?.enabled ?? false} disabled={busy || !resident.data} onChange={(event) => { void run(() => invoke('set_resident_enabled', { enabled: event.target.checked })); }} /></label><p className="wb-secondary">{resident.data?.reason || (resident.data?.available ? '应用图标打开完整工作台，小条展开快捷卡片。' : '正在连接任务栏。')}</p><div className="wb-setting"><span><strong>快捷搜索</strong><small>独立打开应用、工具和插件</small></span><kbd>Alt Space</kbd></div><p className="wb-secondary">工作台关闭后最小化到任务栏；快捷卡片按下方顺序显示。</p><QuickCardsSettings /></div><div className="wb-dialog-actions"><button className="wb-button" onClick={() => { void run(() => invoke('workbench_open_main_view', { view: 'settings' })); }}>全部设置 <ArrowUpRight size={14} /></button><button className="wb-button primary" disabled={busy} onClick={() => setDialog(null)}>完成</button></div></MaterialDialog>}
   </div>;
 }

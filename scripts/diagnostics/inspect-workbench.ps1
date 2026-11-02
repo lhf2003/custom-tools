@@ -342,10 +342,10 @@ namespace FlowHub.Diagnostics
                     GetWindowTextW(hwnd, caption, caption.Capacity);
                     string title = caption.ToString();
                     string role = windowClass == "FlowHubResidentNative"
-                        ? (title == "FlowHub 常驻入口" ? "resident" : null)
+                        ? "resident"
                         : (title == "FlowHub" ? "main" :
                             title == "FlowHub 工作台" ? "workbench" :
-                            title == "FlowHub 常驻入口" ? "resident" : null);
+                            title == "FlowHub 快速卡片" ? "quick-cards" : null);
                     if (role != null)
                     {
                         try { windows.Add(ReadWindow(hwnd, role)); }
@@ -373,7 +373,7 @@ namespace FlowHub.Diagnostics
                 foreach (uint processId in processIds)
                 {
                     var missing = new List<string>();
-                    foreach (string role in new[] { "main", "workbench", "resident" })
+                    foreach (string role in new[] { "main", "workbench", "quick-cards", "resident" })
                         if (!windows.Exists(item => item.ProcessId == processId && item.Role == role))
                             missing.Add(role);
                     processes.Add(new ProcessEvidence { ProcessId = processId, MissingWindows = missing.ToArray() });
