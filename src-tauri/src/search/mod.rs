@@ -1,13 +1,14 @@
 use nucleo::pattern::{CaseMatching, Normalization, Pattern};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 pub mod everything;
 pub mod icon;
 pub mod registry;
 pub mod system_features;
+pub mod usage;
 pub mod uwp;
 pub mod watcher;
 
@@ -132,13 +133,10 @@ fn score_app(app: &AppItem, pattern: &Pattern, matcher: &mut nucleo::Matcher) ->
     }
 }
 
+#[derive(Clone)]
 pub struct SearchIndex {
-    apps: Vec<AppItem>,
+    apps: Arc<Vec<AppItem>>,
     indexed: bool,
-    /// 全量扫描进行中标记（锁内读写）。用于启动期线程 B 区分
-    /// "线程 A 正在扫描（应等待）"与"线程 A 从未开始/已失败（应兜底）"，
-    /// 避免两个线程并发执行 collect_all_apps。
-    scanning: bool,
     db_state: Option<Arc<DatabaseState>>,
     /// 上次 UWP 条目全量重扫时间。Get-StartApps 走 PowerShell 进程
     /// （数百毫秒~秒级），唤起时校验不能每次都跑，按间隔节流。
@@ -148,9 +146,8 @@ pub struct SearchIndex {
 impl SearchIndex {
     pub fn new() -> Self {
         Self {
-            apps: Vec::new(),
+            apps: Arc::default(),
             indexed: false,
-            scanning: false,
             db_state: None,
             last_uwp_verify: None,
         }
@@ -158,9 +155,8 @@ impl SearchIndex {
 
     pub fn with_db(db_state: Arc<DatabaseState>) -> Self {
         Self {
-            apps: Vec::new(),
+            apps: Arc::default(),
             indexed: false,
-            scanning: false,
             db_state: Some(db_state),
             last_uwp_verify: None,
         }
@@ -181,7 +177,7 @@ impl SearchIndex {
 
             if app_cache::has_cache(&conn)? {
                 let entries = app_cache::load_all(&conn)?;
-                self.apps = entries.into_iter().map(AppItem::from).collect();
+                self.apps = Arc::new(entries.into_iter().map(AppItem::from).collect());
                 self.indexed = true;
                 self.merge_system_features();
 
@@ -194,9 +190,7 @@ impl SearchIndex {
     }
 
     /// Scan all app sources and return the full app list **without touching `self`**.
-    /// 设计上允许在不持有索引锁的情况下执行——扫描会触达文件系统/注册表/外部
-    /// 进程，在慢速或不可达环境（网络盘、EDR 拦截）中可能长时间阻塞；持锁执行
-    /// 会饿死搜索命令与文件监听线程。
+    /// 扫描与文件变更串行处理，期间查询仍可读取最近发布的快照。
     pub fn collect_all_apps(db_state: &Option<Arc<DatabaseState>>) -> anyhow::Result<Vec<AppItem>> {
         let start = std::time::Instant::now();
 
@@ -215,7 +209,12 @@ impl SearchIndex {
         // System start menu
         let system_start_menu =
             PathBuf::from("C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs");
-        scan_dir_if_local(&system_start_menu, &mut apps, &mut seen_targets, &mut seen_names);
+        scan_dir_if_local(
+            &system_start_menu,
+            &mut apps,
+            &mut seen_targets,
+            &mut seen_names,
+        );
 
         // User start menu & Desktop shortcuts
         if let Ok(user_profile) = std::env::var("USERPROFILE") {
@@ -239,8 +238,7 @@ impl SearchIndex {
         log::info!("Registry scan found {} apps", registry_apps.len());
         for reg_app in registry_apps {
             let target_key = reg_app.exe_path.to_lowercase();
-            if !seen_targets.contains(&target_key)
-                && seen_names.insert(reg_app.name.to_lowercase())
+            if !seen_targets.contains(&target_key) && seen_names.insert(reg_app.name.to_lowercase())
             {
                 seen_targets.insert(target_key);
                 let pinyin = to_pinyin_initials(&reg_app.name);
@@ -336,9 +334,8 @@ impl SearchIndex {
     /// Replace the in-memory index with apps collected elsewhere (see
     /// `collect_all_apps`). Used to swap in results of an unlocked background scan.
     pub fn apply_indexed_apps(&mut self, apps: Vec<AppItem>) {
-        self.apps = apps;
+        self.apps = Arc::new(apps);
         self.indexed = true;
-        self.scanning = false;
         self.merge_system_features();
     }
 
@@ -351,7 +348,7 @@ impl SearchIndex {
         let mut seen: HashSet<String> = self.apps.iter().map(|a| a.name.clone()).collect();
         for feat in system_features::scan() {
             if seen.insert(feat.name.to_string()) {
-                self.apps.push(AppItem {
+                Arc::make_mut(&mut self.apps).push(AppItem {
                     name: feat.name.to_string(),
                     path: feat.uri.to_string(),
                     icon: None,
@@ -359,20 +356,6 @@ impl SearchIndex {
                 });
             }
         }
-    }
-
-    /// 标记一次全量扫描开始（在锁内调用；collect_all_apps 本身不持锁执行）。
-    pub fn begin_scan(&mut self) {
-        self.scanning = true;
-    }
-
-    /// 扫描失败时清除扫描标记，让启动期的兜底线程可以接手。
-    pub fn abort_scan(&mut self) {
-        self.scanning = false;
-    }
-
-    pub fn is_scanning(&self) -> bool {
-        self.scanning
     }
 
     /// 缓存新鲜度阈值：超过该时长没有全量扫描视为陈旧。
@@ -404,25 +387,10 @@ impl SearchIndex {
         elapsed < chrono::Duration::from_std(Self::CACHE_STALE_AFTER).unwrap_or_default()
     }
 
-    /// Background refresh - scans directories and updates cache
-    pub fn refresh_in_background(&mut self) -> anyhow::Result<()> {
+    fn refresh(&mut self) -> anyhow::Result<()> {
         let apps = Self::collect_all_apps(&self.db_state)?;
-        self.apps = apps;
-        self.indexed = true;
-        self.merge_system_features();
-
-        log::info!("Refreshed {} applications", self.apps.len());
-
+        self.apply_indexed_apps(apps);
         Ok(())
-    }
-
-    /// Full index from scratch (blocking)
-    pub fn index_apps(&mut self) -> anyhow::Result<()> {
-        if self.indexed {
-            return Ok(());
-        }
-
-        self.refresh_in_background()
     }
 
     /// Incremental update for a single file
@@ -433,20 +401,16 @@ impl SearchIndex {
             let target_key = target_path.to_lowercase();
 
             // Update in-memory list
-            if let Some(existing) = self.apps.iter_mut().find(|a| {
+            let apps = Arc::make_mut(&mut self.apps);
+            if let Some(existing) = apps.iter_mut().find(|a| {
                 let existing_target =
                     parse_shortcut_target(Path::new(&a.path)).unwrap_or_else(|| a.path.clone());
                 existing_target.to_lowercase() == target_key
             }) {
                 *existing = app.clone();
-            } else if !self
-                .apps
-                .iter()
-                .any(|a| a.name.eq_ignore_ascii_case(&app.name))
-            {
-                self.apps.push(app.clone());
-                self.apps
-                    .sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
+            } else if !apps.iter().any(|a| a.name.eq_ignore_ascii_case(&app.name)) {
+                apps.push(app.clone());
+                apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
             }
 
             // Update database cache
@@ -478,7 +442,7 @@ impl SearchIndex {
         // Remove from in-memory list
         // eq_ignore_ascii_case:Windows 路径大小写不敏感,watcher 报告的
         // 路径大小写可能与扫描时存储的不一致,精确比较会静默漏删
-        self.apps.retain(|a| !a.path.eq_ignore_ascii_case(&path_str));
+        Arc::make_mut(&mut self.apps).retain(|a| !a.path.eq_ignore_ascii_case(&path_str));
 
         // Mark as invalid in cache
         if let Some(ref db_state) = self.db_state {
@@ -504,7 +468,7 @@ impl SearchIndex {
         let prefix = dir.to_string_lossy().to_lowercase();
         let prefix_len = prefix.len();
 
-        self.apps.retain(|a| {
+        Arc::make_mut(&mut self.apps).retain(|a| {
             let p = a.path.to_lowercase();
             !(p.starts_with(&prefix)
                 && (p.len() == prefix_len || p[prefix_len..].starts_with('\\')))
@@ -846,15 +810,11 @@ impl SearchIndex {
     }
 
     pub fn get_all(&self) -> Vec<AppItem> {
-        self.apps.clone()
+        self.apps.as_ref().clone()
     }
 
-    pub fn refresh(&mut self) -> anyhow::Result<()> {
-        self.refresh_in_background()
-    }
-
-    pub fn is_indexed(&self) -> bool {
-        self.indexed
+    pub fn apps(&self) -> &[AppItem] {
+        &self.apps
     }
 
     /// 打开索引关联的数据库连接（供调用方连带清理其他表，如 app_usage）。
@@ -862,6 +822,101 @@ impl SearchIndex {
         self.db_state
             .as_ref()
             .and_then(|s| rusqlite::Connection::open(&s.0).ok())
+    }
+}
+
+/// 重扫、文件变更和失效清理顺序执行。只在发布时持有读者共享的锁，
+/// 查询取得 Arc 后即可独立使用这一版，扫描失败不会发布空索引。
+pub struct IndexStore {
+    writer: Mutex<SearchIndex>,
+    published: RwLock<Arc<SearchIndex>>,
+}
+
+impl IndexStore {
+    pub fn new(index: SearchIndex) -> Self {
+        Self {
+            published: RwLock::new(Arc::new(index.clone())),
+            writer: Mutex::new(index),
+        }
+    }
+
+    pub fn snapshot(&self) -> Arc<SearchIndex> {
+        self.published
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    fn publish(&self, index: &SearchIndex) {
+        let next = Arc::new(index.clone());
+        *self.published.write().unwrap_or_else(|e| e.into_inner()) = next;
+    }
+
+    pub fn update(
+        &self,
+        change: impl FnOnce(&mut SearchIndex) -> anyhow::Result<()>,
+    ) -> anyhow::Result<()> {
+        let mut writer = self
+            .writer
+            .lock()
+            .map_err(|_| anyhow::anyhow!("索引写入线程异常"))?;
+        // 共享条目，仅第一次增量修改复制列表；失败的变更不会污染下一次发布。
+        let mut next = writer.clone();
+        change(&mut next)?;
+        *writer = next;
+        self.publish(&writer);
+        Ok(())
+    }
+
+    pub fn refresh(&self) -> anyhow::Result<()> {
+        self.update(SearchIndex::refresh)
+    }
+
+    pub fn initialize(&self) {
+        if let Err(error) = self.update(|idx| idx.load_from_cache().map(|_| ())) {
+            log::warn!("Failed to load app cache: {error}");
+        }
+        let current = self.snapshot();
+        if current.indexed {
+            if current.is_cache_fresh() {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        if let Err(error) = self.refresh() {
+            log::warn!("Background indexing failed: {error}");
+            std::thread::sleep(std::time::Duration::from_secs(2));
+            if let Err(error) = self.refresh() {
+                log::warn!("Retrying app indexing failed: {error}");
+            }
+        }
+    }
+
+    /// 重扫或另一次校验进行中时，唤起不重复启动磁盘检查。
+    pub fn verify(&self) {
+        let Ok(mut index) = self.writer.try_lock() else {
+            return;
+        };
+        if !index.indexed {
+            return;
+        }
+        let due = index.uwp_verify_due();
+        let stale = SearchIndex::verify_apps_on_disk(index.apps(), due);
+        if stale.is_empty() {
+            return;
+        }
+        let conn = index.db_connection();
+        for path in stale {
+            if let Err(error) = index.remove_app(Path::new(&path)) {
+                log::warn!("Failed to remove stale app {path}: {error}");
+            }
+            if let Some(conn) = &conn {
+                if let Err(error) = crate::db::app_usage::delete_by_path(conn, &path) {
+                    log::warn!("Failed to delete usage for {path}: {error}");
+                }
+            }
+        }
+        self.publish(&index);
     }
 }
 
@@ -917,7 +972,33 @@ pub fn launch_app(_path: &str) -> anyhow::Result<()> {
 mod tests {
     use super::*;
 
-    /// 构造最小 AppItem（仅 path 参与校验）
+    #[test]
+    fn slow_and_failed_refresh_leave_previous_snapshot_searchable() {
+        let mut initial = SearchIndex::new();
+        initial.apps = Arc::new(vec![item("existing")]);
+        let store = IndexStore::new(initial);
+        let before = store.snapshot();
+        let held_writer = store.writer.lock().unwrap();
+        assert!(Arc::ptr_eq(&before, &store.snapshot()));
+        drop(held_writer);
+        assert!(store
+            .update(|next| {
+                next.remove_app(Path::new("existing"))?;
+                anyhow::bail!("scan failed")
+            })
+            .is_err());
+        assert!(Arc::ptr_eq(&before, &store.snapshot()));
+        store
+            .update(|index| {
+                assert_eq!(index.apps()[0].path, "existing");
+                index.apps = Arc::new(vec![item("new")]);
+                Ok(())
+            })
+            .unwrap();
+        assert_eq!(before.apps()[0].path, "existing");
+        assert_eq!(store.snapshot().apps()[0].path, "new");
+    }
+
     fn item(path: &str) -> AppItem {
         AppItem {
             name: path.to_string(),

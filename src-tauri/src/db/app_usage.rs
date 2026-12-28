@@ -1,5 +1,13 @@
 use rusqlite::{Connection, Result};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{SystemTime, UNIX_EPOCH};
+
+// 启动器、工作台和陪伴模块都经过这里。仅启动和删除影响频率排序。
+static RANKING_REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub fn ranking_revision() -> u64 {
+    RANKING_REVISION.load(Ordering::Acquire)
+}
 
 /// Record app launch event
 pub fn record_launch(conn: &Connection, path: &str, name: &str) -> Result<()> {
@@ -18,18 +26,19 @@ pub fn record_launch(conn: &Connection, path: &str, name: &str) -> Result<()> {
         rusqlite::params![path, name, now],
     )?;
 
+    RANKING_REVISION.fetch_add(1, Ordering::Release);
     Ok(())
 }
 
 /// Record search event (increment search_count)
-pub fn record_search(conn: &Connection, path: &str, name: &str) -> Result<()> {
+pub fn record_search(conn: &Connection, path: &str, name: &str, count: i64) -> Result<()> {
     conn.execute(
         "INSERT INTO app_usage (path, name, search_count, updated_at)
-         VALUES (?1, ?2, 1, CURRENT_TIMESTAMP)
+         VALUES (?1, ?2, ?3, CURRENT_TIMESTAMP)
          ON CONFLICT(path) DO UPDATE SET
-            search_count = search_count + 1,
+            search_count = search_count + excluded.search_count,
             updated_at = CURRENT_TIMESTAMP",
-        rusqlite::params![path, name],
+        rusqlite::params![path, name, count],
     )?;
 
     Ok(())
@@ -43,6 +52,7 @@ pub fn delete_by_path(conn: &Connection, path: &str) -> Result<()> {
         [path],
     )?;
 
+    RANKING_REVISION.fetch_add(1, Ordering::Release);
     Ok(())
 }
 

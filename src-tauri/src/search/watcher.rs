@@ -1,11 +1,12 @@
-use notify::{Event, RecommendedWatcher, RecursiveMode, Watcher};
+use notify::event::{ModifyKind, RenameMode};
+use notify::{Event, EventKind, RecommendedWatcher, RecursiveMode, Watcher};
 use std::path::PathBuf;
-use std::sync::{mpsc, Arc, Mutex};
+use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use crate::db::DatabaseState;
-use crate::search::SearchIndex;
+use crate::search::IndexStore;
 
 /// Debounce interval for file system events
 const DEBOUNCE_MS: u64 = 500;
@@ -19,76 +20,48 @@ pub enum WatcherEvent {
     Remove(PathBuf),
     /// Directory removed (all shortcuts under it are stale)
     RemoveDir(PathBuf),
-    /// Batch update (debounced)
-    BatchUpdate,
 }
 
 /// File system watcher for Start Menu and Desktop directories
 pub struct AppWatcher {
-    #[allow(dead_code)]
     watcher: RecommendedWatcher,
-    event_sender: mpsc::Sender<WatcherEvent>,
     db_state: Arc<DatabaseState>,
 }
 
 impl AppWatcher {
     /// Start watching application directories
-    pub fn start(
-        index: Arc<Mutex<SearchIndex>>,
-        db_state: Arc<DatabaseState>,
-    ) -> anyhow::Result<Self> {
+    pub fn start(index: Arc<IndexStore>, db_state: Arc<DatabaseState>) -> anyhow::Result<Self> {
         let (tx, rx) = mpsc::channel::<WatcherEvent>();
-        let event_sender = tx.clone();
 
         // Create watcher with debounced handler
-        let watcher = notify::recommended_watcher(move |res: Result<Event, notify::Error>| {
-            match res {
+        let watcher =
+            notify::recommended_watcher(move |res: Result<Event, notify::Error>| match res {
                 Ok(event) => {
-                    // Process event based on kind
-                    match event.kind {
-                        notify::EventKind::Create(_) => {
-                            for path in &event.paths {
-                                if is_lnk_file(path) {
-                                    let _ = event_sender.send(WatcherEvent::Add(path.clone()));
-                                }
+                    for (i, path) in event.paths.into_iter().enumerate() {
+                        let removing = match event.kind {
+                            EventKind::Remove(_)
+                            | EventKind::Modify(ModifyKind::Name(RenameMode::From)) => true,
+                            EventKind::Modify(ModifyKind::Name(RenameMode::Both)) => i == 0,
+                            EventKind::Create(_) | EventKind::Modify(_) => false,
+                            _ => continue,
+                        };
+                        let change = match (removing, is_lnk_file(&path)) {
+                            (true, true) => WatcherEvent::Remove(path),
+                            (false, true) => WatcherEvent::Add(path),
+                            (true, false) if path.extension().is_none() => {
+                                WatcherEvent::RemoveDir(path)
                             }
-                        }
-                        notify::EventKind::Modify(_) => {
-                            for path in &event.paths {
-                                if is_lnk_file(path) {
-                                    let _ = event_sender.send(WatcherEvent::Add(path.clone()));
-                                }
-                            }
-                        }
-                        notify::EventKind::Remove(_) => {
-                            for path in &event.paths {
-                                if is_lnk_file(path) {
-                                    let _ = event_sender.send(WatcherEvent::Remove(path.clone()));
-                                } else if path.extension().is_none() {
-                                    // 目录被整个删除：ReadDirectoryChangesW 对目录
-                                    // 删除只报告目录本身，子 .lnk 不会逐个触发 Remove。
-                                    // 无扩展名按目录处理，按前缀批量失效。
-                                    let _ = event_sender.send(WatcherEvent::RemoveDir(path.clone()));
-                                }
-                            }
-                        }
-                        _ => {}
+                            _ => continue,
+                        };
+                        let _ = tx.send(change);
                     }
-
-                    // Send batch update signal
-                    let _ = event_sender.send(WatcherEvent::BatchUpdate);
                 }
                 Err(e) => {
                     log::warn!("File watcher error: {}", e);
                 }
-            }
-        })?;
+            })?;
 
-        let mut app_watcher = Self {
-            watcher,
-            event_sender: tx,
-            db_state,
-        };
+        let mut app_watcher = Self { watcher, db_state };
 
         // Watch directories
         app_watcher.watch_directories()?;
@@ -153,87 +126,34 @@ impl AppWatcher {
 
         Ok(())
     }
-
-    /// Force a full refresh
-    pub fn refresh(&self) -> anyhow::Result<()> {
-        let _ = self.event_sender.send(WatcherEvent::BatchUpdate);
-        Ok(())
-    }
 }
 
-/// Background task to process watcher events with debouncing
-fn process_events(index: Arc<Mutex<SearchIndex>>, receiver: mpsc::Receiver<WatcherEvent>) {
-    let mut pending_adds = Vec::new();
-    let mut pending_removes = Vec::new();
-    let mut pending_remove_dirs = Vec::new();
-    let mut last_update = Instant::now();
-
-    while let Ok(event) = receiver.recv() {
-        match event {
-            WatcherEvent::Add(path) => {
-                pending_adds.push(path);
-            }
-            WatcherEvent::Remove(path) => {
-                pending_removes.push(path);
-            }
-            WatcherEvent::RemoveDir(path) => {
-                pending_remove_dirs.push(path);
-            }
-            WatcherEvent::BatchUpdate => {
-                // Debounce:事件流可能还在持续,先睡到 debounce 期满合并窗口内的
-                // 后续事件,期满后立即落地处理。旧实现 elapsed<=500ms 时既不处理
-                // 也不安排后续处理,事件流停止后的变更被无限期冻结——用户复制
-                // 单个 .lnk 后永远搜不到新应用,直到下一个文件系统事件到来。
-                if last_update.elapsed().as_millis() <= DEBOUNCE_MS as u128 {
-                    let remaining = DEBOUNCE_MS as u128 - last_update.elapsed().as_millis();
-                    thread::sleep(Duration::from_millis(remaining as u64));
-                }
-
-                // Process pending changes
-                if let Ok(mut idx) = index.lock() {
-                    // 目录删除最先处理：整个目录下所有条目批量失效。之后单文件
-                    // Remove/Add 再按自身语义处理（Add 对已删条目会因文件不存在
-                    // 解析失败而不产生添加，不会把僵尸条目加回来）。
-                    for dir in &pending_remove_dirs {
-                        if let Err(e) = idx.remove_app_by_prefix(dir) {
-                            log::warn!(
-                                "Failed to remove app dir {}: {}",
-                                dir.display(),
-                                e
-                            );
-                        } else {
-                            log::info!("Removed app dir: {}", dir.display());
-                        }
-                    }
-
-                    // Handle removals first
-                    for path in &pending_removes {
-                        if let Err(e) = idx.remove_app(path) {
-                            log::warn!("Failed to remove app {}: {}", path.display(), e);
-                        } else {
-                            log::info!("Removed app: {}", path.display());
-                        }
-                    }
-
-                    // Handle additions/updates
-                    for path in &pending_adds {
-                        if let Err(e) = idx.add_or_update_app(path) {
-                            log::warn!("Failed to add app {}: {}", path.display(), e);
-                        } else {
-                            log::info!("Added/updated app: {}", path.display());
-                        }
-                    }
-                }
-
-                pending_adds.clear();
-                pending_removes.clear();
-                pending_remove_dirs.clear();
-                last_update = Instant::now();
-            }
+/// 从第一条变更开始限时收集。持续变更不会推迟发布，单条变更也不要求下一次事件唤醒。
+fn process_events(index: Arc<IndexStore>, receiver: mpsc::Receiver<WatcherEvent>) {
+    while let Ok(first) = receiver.recv() {
+        let deadline = Instant::now() + Duration::from_millis(DEBOUNCE_MS);
+        let mut batch = vec![first];
+        while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+            let Ok(event) = receiver.recv_timeout(left) else {
+                break;
+            };
+            batch.push(event);
         }
-
-        // Small sleep to prevent busy-waiting
-        thread::sleep(Duration::from_millis(10));
+        if let Err(error) = index.update(|idx| {
+            for event in batch {
+                let result = match event {
+                    WatcherEvent::Add(path) => idx.add_or_update_app(&path),
+                    WatcherEvent::Remove(path) => idx.remove_app(&path),
+                    WatcherEvent::RemoveDir(dir) => idx.remove_app_by_prefix(&dir),
+                };
+                if let Err(error) = result {
+                    log::warn!("Failed to process app change: {error}");
+                }
+            }
+            Ok(())
+        }) {
+            log::error!("Failed to publish app changes: {error}");
+        }
     }
 }
 
@@ -245,8 +165,39 @@ fn is_lnk_file(path: &std::path::Path) -> bool {
 
 /// Initialize file watcher on app startup
 pub fn init_watcher(
-    index: Arc<Mutex<SearchIndex>>,
+    index: Arc<IndexStore>,
     db_state: Arc<DatabaseState>,
 ) -> anyhow::Result<AppWatcher> {
     AppWatcher::start(index, db_state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::search::{AppItem, SearchIndex};
+
+    #[test]
+    fn pending_removals_are_applied_together_even_when_the_watcher_closes() {
+        let mut index = SearchIndex::new();
+        index.apps = Arc::new(
+            [r"C:\Foo\A.lnk", r"C:\Foo2\B.lnk", r"C:\C.lnk"]
+                .map(|path| AppItem {
+                    path: path.into(),
+                    name: path.into(),
+                    icon: None,
+                    pinyin_initials: String::new(),
+                })
+                .to_vec(),
+        );
+        let index = Arc::new(IndexStore::new(index));
+        let old = index.snapshot();
+        let (tx, rx) = mpsc::channel();
+        tx.send(WatcherEvent::RemoveDir(r"C:\foo".into())).unwrap();
+        tx.send(WatcherEvent::Remove(r"C:\c.lnk".into())).unwrap();
+        drop(tx);
+        process_events(index.clone(), rx);
+        assert_eq!(old.apps().len(), 3);
+        assert_eq!(index.snapshot().apps().len(), 1);
+        assert_eq!(index.snapshot().apps()[0].path, r"C:\Foo2\B.lnk");
+    }
 }

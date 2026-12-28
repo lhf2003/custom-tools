@@ -279,128 +279,27 @@ pub fn run() {
             let db_path = app.path().app_data_dir().unwrap().join(DB_FILE_NAME);
             let db_state = Arc::new(db::DatabaseState(db_path));
 
-            let search_index = search::SearchIndex::with_db(db_state.clone());
-            let search_index_arc = Arc::new(Mutex::new(search_index));
-            app.manage(commands::search::SearchState(search_index_arc.clone()));
-            // 记忆检索 Embedder 懒加载容器（首次 memory_search 时加载模型）
-            app.manage(commands::memory::MemoryEmbedderState(std::sync::Arc::new(Mutex::new(None))));
-
-            // Background initial indexing: load cache first, fall back to full scan
-            {
-                let search_index_for_init = search_index_arc.clone();
-                let db_state_for_init = db_state.clone();
-                std::thread::spawn(move || {
-                    log::info!("Background initial app indexing started");
-
-                    // 缓存加载只读本地 SQLite,毫秒级,持锁无碍
-                    let cache_loaded = match search_index_for_init.lock() {
-                        Ok(mut idx) => match idx.load_from_cache() {
-                            Ok(loaded) => loaded,
-                            Err(e) => {
-                                log::warn!("Failed to load app cache: {}", e);
-                                false
-                            }
-                        },
-                        Err(e) => {
-                            log::warn!("Search index lock poisoned: {}", e);
-                            false
-                        }
-                    };
-
-                    if !cache_loaded {
-                        // 全量扫描不持锁(可能极慢),完成后再短暂持锁交换结果。
-                        // 扫描前先在锁内置 scanning 标记,让线程 B 知道"扫描进行中"
-                        // 应等待而非并发扫描。
-                        if let Ok(mut idx) = search_index_for_init.lock() {
-                            idx.begin_scan();
-                        }
-                        match search::SearchIndex::collect_all_apps(&Some(db_state_for_init)) {
-                            Ok(apps) => {
-                                let count = apps.len();
-                                if let Ok(mut idx) = search_index_for_init.lock() {
-                                    idx.apply_indexed_apps(apps);
-                                    log::info!(
-                                        "Background initial app indexing finished: {} apps",
-                                        count
-                                    );
-                                }
-                            }
-                            Err(e) => {
-                                log::warn!("Background initial app indexing failed: {}", e);
-                                // 清除扫描标记,让线程 B 可以兜底扫描
-                                if let Ok(mut idx) = search_index_for_init.lock() {
-                                    idx.abort_scan();
-                                }
-                            }
-                        }
-                    }
-                });
-            }
-
-            // Start file watcher in background thread to avoid blocking startup
-            let search_index_for_watcher = search_index_arc.clone();
-            let db_state_for_watcher = db_state.clone();
-            std::thread::spawn(move || {
-                if let Err(e) =
-                    search::watcher::init_watcher(search_index_for_watcher, db_state_for_watcher)
-                {
-                    log::warn!("Failed to start file watcher: {}", e);
-                }
+            let index = Arc::new(search::IndexStore::new(search::SearchIndex::with_db(
+                db_state.clone(),
+            )));
+            app.manage(commands::search::SearchState {
+                index: index.clone(),
+                usage: Arc::new(search::usage::SearchUsage::new(db_state.0.clone())),
             });
+            app.manage(commands::memory::MemoryEmbedderState(Arc::new(Mutex::new(
+                None,
+            ))));
 
-            // 启动期索引兜底线程（防缓存过期 + 兜底全量扫描）。
-            // 职责按场景区分，避免 Registry/UWP 扫描执行两次：
-            // 1. 线程 A 正在扫描（scanning=true）→ 等待其完成，不并发扫描；
-            // 2. 缓存已就绪且新鲜（<24h）→ 跳过；
-            // 3. 缓存已就绪但陈旧（≥24h）→ 后台刷新一次——Registry/UWP 应用
-            //    增删只能靠全量扫描感知（watcher 只监听 .lnk），必须保留这条路径；
-            // 4. 线程 A 从未开始/已失败（indexed=false 且不在扫描）→ 兜底全量扫描。
-            let search_index_for_refresh = search_index_arc.clone();
+            let initial = index.clone();
+            std::thread::spawn(move || initial.initialize());
+            let watcher_app = app.handle().clone();
             std::thread::spawn(move || {
-                std::thread::sleep(Duration::from_secs(2)); // Wait 2 seconds after startup
-
-                // 等待线程 A 的扫描结束：500ms 轮询一次，最多 60 次（30s）。
-                // 超时是极端慢速环境的兜底——此时自己扫描避免索引永远为空。
-                let mut waited = 0u32;
-                loop {
-                    let scanning = match search_index_for_refresh.lock() {
-                        Ok(idx) => idx.is_scanning(),
-                        Err(e) => {
-                            log::error!("Search index lock poisoned: {}", e);
-                            return;
-                        }
-                    };
-                    if !scanning {
-                        break;
+                match search::watcher::init_watcher(index, db_state) {
+                    Ok(watcher) => {
+                        // Watcher 依赖句柄存活，不能在初始化线程退出时释放。
+                        watcher_app.manage(watcher);
                     }
-                    waited += 1;
-                    if waited >= 60 {
-                        log::error!(
-                            "Initial indexing still in progress after 30s, falling back to own scan"
-                        );
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(500));
-                }
-
-                let mut idx = match search_index_for_refresh.lock() {
-                    Ok(idx) => idx,
-                    Err(e) => {
-                        log::error!("Search index lock poisoned: {}", e);
-                        return;
-                    }
-                };
-                if idx.is_indexed() {
-                    if idx.is_cache_fresh() {
-                        log::info!("Index ready and cache fresh, skipping background refresh");
-                        return;
-                    }
-                    log::info!("Cache is stale, refreshing applications in background");
-                } else {
-                    log::info!("Index not ready after initial indexing, falling back to full scan");
-                }
-                if let Err(e) = idx.refresh_in_background() {
-                    log::warn!("Background refresh failed: {}", e);
+                    Err(e) => log::warn!("Failed to start file watcher: {e}"),
                 }
             });
 
@@ -782,6 +681,9 @@ pub fn run() {
         .run(|app_handle, event| {
             // 退出时整树清理搜索 daemon 与 stdio MCP server（cmd→npx→node，不杀会留孤儿进程）
             if matches!(event, tauri::RunEvent::Exit) {
+                if let Some(search) = app_handle.try_state::<commands::search::SearchState>() {
+                    search.usage.flush();
+                }
                 workbench_native::shutdown(app_handle);
                 system_monitor::shutdown(app_handle);
                 companion::websearch::shutdown_daemon(app_handle);
@@ -1033,7 +935,8 @@ pub(crate) fn emit_window_shown(app_handle: &tauri::AppHandle) {
     let _ = app_handle.emit("window:shown", ());
 
     if let Some(state) = app_handle.try_state::<commands::search::SearchState>() {
-        commands::search::verify_app_index(commands::search::SearchState(state.0.clone()));
+        let index = state.index.clone();
+        std::thread::spawn(move || index.verify());
     }
 }
 
