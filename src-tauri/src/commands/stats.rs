@@ -433,7 +433,7 @@ fn disk_free_bytes(_dir: &Path) -> Option<u64> {
     None
 }
 
-/// 本地数据空间统计：核心数据库/剪贴板/笔记/陪伴/图标缓存/日志/其他
+/// 本地数据空间统计：核心数据库/剪贴板/笔记/陪伴/模型/图标缓存/日志/其他
 #[tauri::command]
 pub fn get_local_data_stats(app_handle: tauri::AppHandle) -> Result<LocalDataStats, String> {
     let app_data = app_handle
@@ -461,6 +461,11 @@ pub fn get_local_data_stats(app_handle: tauri::AppHandle) -> Result<LocalDataSta
     let (c2, f2, d2) = walk_size(&app_data.join("companion-agent"));
     let (companion_bytes, companion_files, companion_dirs) = (c1 + c2, f1 + f2, d1 + d2);
 
+    // 本地模型：WeMM 检索模型本体 + wemm-venv Python 依赖（一键安装落 app_data 的两块）
+    let (m1, mf1, md1) = walk_size(&app_data.join("models"));
+    let (m2, mf2, md2) = walk_size(&app_data.join("wemm-venv"));
+    let (model_bytes, model_files, model_dirs) = (m1 + m2, mf1 + mf2, md1 + md2);
+
     let (icon_bytes, icon_files, icon_dirs) = walk_size(&app_local.join("icon-cache"));
     let (log_bytes, log_files, log_dirs) = walk_size(&logs_dir);
 
@@ -468,7 +473,14 @@ pub fn get_local_data_stats(app_handle: tauri::AppHandle) -> Result<LocalDataSta
     let mut other_bytes = 0u64;
     let mut other_files = 0u64;
     let mut other_dirs = 0u64;
-    const KNOWN_DIRS: [&str; 4] = ["notes", "companion", "companion-agent", "clipboard-images"];
+    const KNOWN_DIRS: [&str; 6] = [
+        "notes",
+        "companion",
+        "companion-agent",
+        "clipboard-images",
+        "models",
+        "wemm-venv",
+    ];
     const DB_PREFIXES: [&str; 1] = ["flowhub.db"];
     if let Ok(rd) = std::fs::read_dir(&app_data) {
         for entry in rd.flatten() {
@@ -530,6 +542,15 @@ pub fn get_local_data_stats(app_handle: tauri::AppHandle) -> Result<LocalDataSta
             bytes: companion_bytes,
             file_count: companion_files,
             dir_count: companion_dirs,
+            cleanable: false,
+        },
+        DataCategory {
+            key: "models".to_string(),
+            label: "模型".to_string(),
+            description: "WeMM 本地检索模型与 Python 运行环境".to_string(),
+            bytes: model_bytes,
+            file_count: model_files,
+            dir_count: model_dirs,
             cleanable: false,
         },
         DataCategory {

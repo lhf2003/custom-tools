@@ -10,10 +10,64 @@ const CATEGORY_COLORS: Record<string, string> = {
   clipboard: 'var(--cat-sky)',
   notes: 'var(--cat-indigo)',
   companion: 'var(--cat-violet)',
+  models: 'var(--cat-blue)',
   icon_cache: 'var(--cat-teal)',
   logs: 'var(--cat-amber)',
   others: 'var(--cat-zinc)',
 };
+
+/** 占比条小段最小宽度：占比低于 TINY_PERCENT 的分类按 4px 固定宽渲染，保证可见 */
+const MIN_SEGMENT_PX = 4;
+const TINY_PERCENT = 0.7;
+
+/**
+ * 占比条用单元素 linear-gradient 绘制：多 div 分段在分数像素下各自取整，
+ * WebView2 会渲染出段间厚度不一的毛边；渐变硬止点（双位置语法）只画一个元素，
+ * 相邻段共享同一边界坐标，高度天然一致。
+ * 小段保留 4px 最小宽度（原 minWidth 行为的渐变版）：
+ * calc 混算 % 与 px——大段按比例分 (100% - 小段数×4px)，小段每段固定 4px。
+ */
+function buildBarGradient(categories: DataCategory[], totalBytes: number): string {
+  const visible = categories.filter((c) => c.bytes > 0);
+  if (visible.length === 0 || totalBytes === 0) return '';
+  const colorOf = (c: DataCategory) => CATEGORY_COLORS[c.key] ?? CATEGORY_COLORS.others;
+  if (visible.length === 1) return `linear-gradient(90deg, ${colorOf(visible[0])} 0 100%)`;
+
+  const tiny = visible.map((c) => (c.bytes / totalBytes) * 100 < TINY_PERCENT);
+  const tinyCount = tiny.filter(Boolean).length;
+  const largeBytes = visible.reduce((s, c, i) => (tiny[i] ? s : s + c.bytes), 0);
+  // 全小（实践中不可能：占比总和 100%）或全大时退化为纯按比例
+  const enforceMin = tinyCount > 0 && largeBytes > 0;
+
+  /** 已走大段占比 frac + 已走小段数 → 渐变位置（enforceMin 时） */
+  const posAt = (frac: number, tinies: number): string => {
+    if (frac === 0 && tinies === 0) return '0%';
+    return `calc((100% - ${tinyCount * MIN_SEGMENT_PX}px) * ${frac.toFixed(6)} + ${tinies * MIN_SEGMENT_PX}px)`;
+  };
+
+  const stops: string[] = [];
+  let cumLarge = 0;
+  let cumTotal = 0;
+  let tinies = 0;
+  visible.forEach((c, i) => {
+    const start = enforceMin
+      ? posAt(cumLarge / largeBytes, tinies)
+      : `${((cumTotal / totalBytes) * 100).toFixed(4)}%`;
+    if (enforceMin) {
+      if (tiny[i]) tinies += 1;
+      else cumLarge += c.bytes;
+    }
+    cumTotal += c.bytes;
+    const end =
+      i === visible.length - 1
+        ? '100%'
+        : enforceMin
+          ? posAt(cumLarge / largeBytes, tinies)
+          : `${((cumTotal / totalBytes) * 100).toFixed(4)}%`;
+    stops.push(`${colorOf(c)} ${start} ${end}`);
+  });
+  return `linear-gradient(90deg, ${stops.join(', ')})`;
+}
 
 function CategoryRow({ category }: { category: DataCategory }) {
   const cleanupCategory = useStatsStore((s) => s.cleanupCategory);
@@ -142,18 +196,15 @@ export function LocalDataSection() {
 
               {visibleCategories.length > 0 && (
                 <>
-                  <div className="flex h-2 rounded-full overflow-hidden mt-3 bg-white/5">
-                    {visibleCategories.map((c) => (
-                      <div
-                        key={c.key}
-                        style={{
-                          width: `${(c.bytes / localStats.total_bytes) * 100}%`,
-                          minWidth: '4px',
-                          backgroundColor: CATEGORY_COLORS[c.key] ?? CATEGORY_COLORS.others,
-                        }}
-                      />
-                    ))}
-                  </div>
+                  <div
+                    className="h-2 rounded-full mt-3 bg-white/5"
+                    style={{
+                      backgroundImage: buildBarGradient(
+                        localStats.categories,
+                        localStats.total_bytes,
+                      ),
+                    }}
+                  />
                   <div className="flex flex-wrap gap-x-4 gap-y-1 mt-2">
                     {visibleCategories.map((c) => (
                       <span key={c.key} className="flex items-center gap-1.5 text-xs text-white/50">
