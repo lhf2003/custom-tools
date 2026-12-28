@@ -23,7 +23,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub(super) fn start_hover_monitor(
     app: AppHandle,
     shared: Arc<Mutex<Shared>>,
-    stop: Arc<AtomicBool>,
+    workers: Arc<WorkerGate>,
 ) {
     if let Err(error) = std::thread::Builder::new()
         .name("workbench-hover".into())
@@ -31,33 +31,22 @@ pub(super) fn start_hover_monitor(
             let _dpi = unsafe { DpiContext::new(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
             let mut outside_since: Option<Instant> = None;
             let pending = Arc::new(AtomicBool::new(false));
-            while !stop.load(Ordering::Acquire) {
-                let (visible, closing, armed, grace, revision) = shared
-                    .lock()
-                    .map(|state| {
-                        (
-                            state.quick_window.visible,
-                            state.motion.phase == motion::Phase::Closing,
-                            state.reopen_armed,
-                            state
-                                .ignore_blur_until
-                                .is_some_and(|until| Instant::now() < until),
-                            state.motion.revision,
-                        )
-                    })
-                    .unwrap_or((false, false, false, false, 0));
-                let outside = if visible {
-                    pointer_outside(&shared)
-                } else {
-                    None
-                };
+            while let Some(state) = workers.wait(&shared, |s| s.quick_window.visible) {
+                let closing = state.motion.phase == motion::Phase::Closing;
+                let armed = state.reopen_armed;
+                let grace = state
+                    .ignore_blur_until
+                    .is_some_and(|until| Instant::now() < until);
+                let revision = state.motion.revision;
+                drop(state);
+                let outside = pointer_outside(&shared);
                 if closing && outside == Some(true) {
                     if let Ok(mut state) = shared.lock() {
                         state.reopen_armed = true;
                     }
                 }
-                let reopen = visible && closing && armed && outside == Some(false);
-                let dismiss = if visible && !closing && !grace && outside == Some(true) {
+                let reopen = closing && armed && outside == Some(false);
+                let dismiss = if !closing && !grace && outside == Some(true) {
                     outside_since.get_or_insert_with(Instant::now).elapsed()
                         >= Duration::from_millis(350)
                 } else {
@@ -105,13 +94,7 @@ pub(super) fn start_hover_monitor(
                     }
                     outside_since = None;
                 }
-                std::thread::sleep(Duration::from_millis(if closing {
-                    16
-                } else if visible {
-                    40
-                } else {
-                    100
-                }));
+                std::thread::sleep(Duration::from_millis(if closing { 16 } else { 40 }));
             }
         })
     {
@@ -191,7 +174,7 @@ impl Drop for ComApartment {
     }
 }
 
-pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>) {
+pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, workers: Arc<WorkerGate>) {
     let report_app = app.clone();
     let report_shared = shared.clone();
     if let Err(error) = std::thread::Builder::new()
@@ -217,12 +200,10 @@ pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Atomic
             }
             let queued = Arc::new(AtomicBool::new(false));
             let mut summary_error: Option<String> = None;
-            while !stop.load(Ordering::Acquire) {
-                let (enabled, resident_handle) = shared
-                    .lock()
-                    .map(|s| (s.status.enabled, s.resident_handle))
-                    .unwrap_or((false, 0));
-                if enabled && !queued.swap(true, Ordering::AcqRel) {
+            let mut summary_cache = crate::workbench_data::ResidentSummaryCache::default();
+            while let Some(state) = workers.wait(&shared, |s| s.status.enabled) {
+                drop(state);
+                if !queued.swap(true, Ordering::AcqRel) {
                     let result = taskbars().map(|parents| {
                         parents
                             .into_iter()
@@ -237,7 +218,7 @@ pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Atomic
                         let result = app
                             .try_state::<crate::db::DatabaseState>()
                             .ok_or_else(|| "数据库尚未初始化".to_string())
-                            .and_then(|db| crate::workbench_data::resident_summary(&db.0));
+                            .and_then(|db| summary_cache.read(&db.0));
                         match result {
                             Ok(value) => {
                                 summary_error = None;
@@ -257,10 +238,10 @@ pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Atomic
                     let app_main = app.clone();
                     let shared_main = shared.clone();
                     let queued_main = queued.clone();
-                    let stop_main = stop.clone();
+                    let workers_main = workers.clone();
                     if app
                         .run_on_main_thread(move || {
-                            if !stop_main.load(Ordering::Acquire) {
+                            if !workers_main.stopped.load(Ordering::Acquire) {
                                 apply(&app_main, &shared_main, result, summary.as_ref());
                             }
                             queued_main.store(false, Ordering::Release);
@@ -270,13 +251,7 @@ pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Atomic
                         break;
                     }
                 }
-                // 分段等待使关闭/退出及时生效；不对 UI 线程做阻塞探测。
-                for _ in 0..5 {
-                    if stop.load(Ordering::Acquire) {
-                        break;
-                    }
-                    std::thread::sleep(Duration::from_millis(100));
-                }
+                std::thread::sleep(Duration::from_millis(500));
             }
         })
     {

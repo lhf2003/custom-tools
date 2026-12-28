@@ -4,7 +4,7 @@
 use serde::Serialize;
 use std::sync::{
     atomic::{AtomicBool, Ordering},
-    Arc, Mutex,
+    Arc, Condvar, Mutex, MutexGuard,
 };
 use std::time::{Duration, Instant};
 use tauri::{AppHandle, Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
@@ -70,14 +70,49 @@ struct Shared {
     ignore_blur_until: Option<Instant>,
 }
 
+/// 隐藏、动画结束或入口关闭时阻塞等待。所有就绪条件均在同一互斥锁下更新。
+#[derive(Default)]
+struct WorkerGate {
+    stopped: AtomicBool,
+    changed: Condvar,
+}
+
+impl WorkerGate {
+    fn wait<'a, T>(
+        &self,
+        shared: &'a Mutex<T>,
+        ready: impl Fn(&T) -> bool,
+    ) -> Option<MutexGuard<'a, T>> {
+        let state = self
+            .changed
+            .wait_while(shared.lock().ok()?, |s| {
+                !self.stopped.load(Ordering::Acquire) && !ready(s)
+            })
+            .ok()?;
+        (!self.stopped.load(Ordering::Acquire)).then_some(state)
+    }
+
+    fn stop<T>(&self, shared: &Mutex<T>) {
+        let _state = shared.lock().unwrap_or_else(|e| e.into_inner());
+        self.stopped.store(true, Ordering::Release);
+        self.changed.notify_all();
+    }
+}
+
 pub struct WorkbenchNativeState {
     shared: Arc<Mutex<Shared>>,
-    stop: Arc<AtomicBool>,
+    workers: Arc<WorkerGate>,
 }
 
 impl Drop for WorkbenchNativeState {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.workers.stop(&self.shared);
+    }
+}
+
+fn notify_workers(app: &AppHandle) {
+    if let Some(state) = app.try_state::<WorkbenchNativeState>() {
+        state.workers.changed.notify_all();
     }
 }
 
@@ -127,10 +162,10 @@ pub fn init(app: &AppHandle) {
         },
         ignore_blur_until: None,
     }));
-    let stop = Arc::new(AtomicBool::new(false));
+    let workers = Arc::new(WorkerGate::default());
     app.manage(WorkbenchNativeState {
         shared: shared.clone(),
-        stop: stop.clone(),
+        workers: workers.clone(),
     });
     if let Err(error) = create_workbench(app, &shared) {
         log::error!("Failed to create workbench: {error}");
@@ -138,11 +173,11 @@ pub fn init(app: &AppHandle) {
     if let Err(error) = create_quick_cards(app, &shared) {
         log::error!("Failed to create quick cards: {error}");
     }
-    start_motion_driver(app.clone(), shared.clone(), stop.clone());
+    start_motion_driver(app.clone(), shared.clone(), workers.clone());
     #[cfg(windows)]
     {
-        probe::start_hover_monitor(app.clone(), shared.clone(), stop.clone());
-        probe::start(app.clone(), shared, stop);
+        probe::start_hover_monitor(app.clone(), shared.clone(), workers.clone());
+        probe::start(app.clone(), shared, workers);
     }
     #[cfg(not(windows))]
     if let Ok(mut state) = shared.lock() {
@@ -153,7 +188,7 @@ pub fn init(app: &AppHandle) {
 /// 在应用 RunEvent::Exit 调用，监视线程的 COM 对象由其自身释放。
 pub fn shutdown(app: &AppHandle) {
     if let Some(state) = app.try_state::<WorkbenchNativeState>() {
-        state.stop.store(true, Ordering::Release);
+        state.workers.stop(&state.shared);
         #[cfg(windows)]
         {
             for handle in resident_handles(&state.shared) {
@@ -284,8 +319,10 @@ fn create_workbench(app: &AppHandle, shared: &Arc<Mutex<Shared>>) -> Result<(), 
                     let visible = window.is_visible().unwrap_or(false)
                         && !window.is_minimized().unwrap_or(false);
                     if let Ok(mut state) = shared.lock() {
-                        state.window.visible = visible;
-                        emit_window_state(&app, state.window);
+                        if state.window.visible != visible {
+                            state.window.visible = visible;
+                            emit_window_state(&app, state.window);
+                        }
                     }
                 }
             }
@@ -363,10 +400,16 @@ fn emit_window_state(app: &AppHandle, state: WorkbenchWindowState) {
 }
 
 fn emit_quick_window_state(app: &AppHandle, state: QuickCardsWindowState) {
+    if state.visible {
+        notify_workers(app);
+    }
     let _ = app.emit("quick-cards:window-state", state);
 }
 
 fn emit_motion(app: &AppHandle, state: &Shared) {
+    if state.motion.active() {
+        notify_workers(app);
+    }
     let _ = app.emit_to(
         QUICK_CARDS,
         "quick-cards:motion",
@@ -374,23 +417,22 @@ fn emit_motion(app: &AppHandle, state: &Shared) {
     );
 }
 
-fn start_motion_driver(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<AtomicBool>) {
+fn start_motion_driver(app: AppHandle, shared: Arc<Mutex<Shared>>, workers: Arc<WorkerGate>) {
     if let Err(error) = std::thread::Builder::new()
         .name("quick-cards-motion".into())
         .spawn(move || {
             let pending = Arc::new(AtomicBool::new(false));
-            while !stop.load(Ordering::Acquire) {
-                let active = shared
-                    .lock()
-                    .map(|state| state.quick_window.visible && state.motion.active())
-                    .unwrap_or(false);
-                if active && !pending.swap(true, Ordering::AcqRel) {
+            while let Some(state) =
+                workers.wait(&shared, |s| s.quick_window.visible && s.motion.active())
+            {
+                drop(state);
+                if !pending.swap(true, Ordering::AcqRel) {
                     let app_main = app.clone();
                     let pending_main = pending.clone();
-                    let stop_main = stop.clone();
+                    let workers_main = workers.clone();
                     if app
                         .run_on_main_thread(move || {
-                            if !stop_main.load(Ordering::Acquire) {
+                            if !workers_main.stopped.load(Ordering::Acquire) {
                                 if let Err(error) = advance_quick_cards_frame(&app_main) {
                                     log::warn!("Quick cards animation failed: {error}");
                                 }
@@ -402,7 +444,7 @@ fn start_motion_driver(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Ato
                         break;
                     }
                 }
-                std::thread::sleep(Duration::from_millis(if active { 16 } else { 32 }));
+                std::thread::sleep(Duration::from_millis(16));
             }
         })
     {
@@ -1017,6 +1059,7 @@ pub fn set_resident_enabled(app: AppHandle, enabled: bool) -> Result<(), String>
             }
         }
     }
+    notify_workers(&app);
     emit_placement(&app, &status);
     Ok(())
 }
@@ -1065,4 +1108,34 @@ pub async fn quick_cards_ready(app: AppHandle, window: tauri::WebviewWindow) -> 
         show_quick_cards_now(app, false)
     })
     .await
+}
+
+#[cfg(test)]
+mod worker_tests {
+    use super::*;
+
+    #[test]
+    fn inactive_worker_waits_for_its_condition_and_stops_while_hidden() {
+        let gate = Arc::new(WorkerGate::default());
+        let state = Arc::new(Mutex::new(false));
+        let (tx, rx) = std::sync::mpsc::channel();
+        let worker = {
+            let gate = gate.clone();
+            let state = state.clone();
+            std::thread::spawn(move || {
+                while let Some(mut visible) = gate.wait(&state, |v| *v) {
+                    *visible = false;
+                    tx.send(()).unwrap();
+                }
+            })
+        };
+        gate.changed.notify_all();
+        assert!(rx.recv_timeout(Duration::from_millis(25)).is_err());
+        *state.lock().unwrap() = true;
+        gate.changed.notify_all();
+        rx.recv_timeout(Duration::from_secs(2)).unwrap();
+        gate.stop(&state);
+        worker.join().unwrap();
+        assert!(rx.try_recv().is_err());
+    }
 }

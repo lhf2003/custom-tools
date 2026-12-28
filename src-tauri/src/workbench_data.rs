@@ -4,6 +4,7 @@
 use rusqlite::{params, Connection, OptionalExtension, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tauri::{AppHandle, Emitter, State};
 
@@ -115,39 +116,60 @@ fn now() -> i64 {
     chrono::Utc::now().timestamp()
 }
 
-/// 在后台线程读取入口摘要，不读取条目内容、文件状态或修改到期专注。
-pub(crate) fn resident_summary(db_path: &Path) -> Result<WorkbenchResidentSummary, String> {
-    let conn = open_connection(&DatabaseState(db_path.to_path_buf()))?;
-    // A summary read must not delay the taskbar geometry monitor behind a long writer.
-    conn.busy_timeout(Duration::from_millis(150))
-        .map_err(|e| e.to_string())?;
-    read_resident_summary(&conn, now())
+// 单实例内，条目与专注的写操作均由 mutate 提交。便签不影响任务栏。
+static SUMMARY_REVISION: AtomicU64 = AtomicU64::new(0);
+
+#[derive(Default)]
+pub(crate) struct ResidentSummaryCache {
+    snapshot: Option<(u64, usize, WorkbenchFocus)>,
 }
 
+impl ResidentSummaryCache {
+    pub(crate) fn read(&mut self, db_path: &Path) -> Result<WorkbenchResidentSummary, String> {
+        self.read_at(SUMMARY_REVISION.load(Ordering::Acquire), now(), || {
+            let conn = open_connection(&DatabaseState(db_path.to_path_buf()))?;
+            conn.busy_timeout(Duration::from_millis(150))
+                .map_err(|e| e.to_string())?;
+            Ok(conn)
+        })
+    }
+
+    // 每次按截止时间计算显示值；仅首次或成功提交条目、专注时重读数据库。
+    fn read_at(
+        &mut self,
+        revision: u64,
+        timestamp: i64,
+        open: impl FnOnce() -> Result<Connection, String>,
+    ) -> Result<WorkbenchResidentSummary, String> {
+        if let Some((cached, count, focus)) = &self.snapshot {
+            if *cached == revision {
+                return Ok(format_resident_summary(*count, focus, timestamp));
+            }
+        }
+        let (count, focus) = load_resident_state(&open()?, timestamp)?;
+        let summary = format_resident_summary(count, &focus, timestamp);
+        self.snapshot = Some((revision, count, focus));
+        Ok(summary)
+    }
+}
+
+fn load_resident_state(
+    conn: &Connection,
+    timestamp: i64,
+) -> Result<(usize, WorkbenchFocus), String> {
+    let item_count = conn
+        .query_row("SELECT count(*) FROM workbench_items", [], |row| row.get(0))
+        .map_err(|e| e.to_string())?;
+    Ok((item_count, load_focus(conn, timestamp)?))
+}
+
+#[cfg(test)]
 fn read_resident_summary(
     conn: &Connection,
     timestamp: i64,
 ) -> Result<WorkbenchResidentSummary, String> {
-    let item_count = conn
-        .query_row("SELECT count(*) FROM workbench_items", [], |row| row.get(0))
-        .map_err(|e| e.to_string())?;
-    let focus = conn
-        .query_row(
-            "SELECT status, duration_seconds, deadline_at, remaining_seconds, updated_at
-             FROM workbench_focus WHERE id = 1",
-            [],
-            |row| {
-                Ok(WorkbenchFocus {
-                    status: row.get(0)?,
-                    duration_seconds: row.get(1)?,
-                    deadline_at: row.get(2)?,
-                    remaining_seconds: row.get(3)?,
-                    updated_at: row.get(4)?,
-                })
-            },
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(format_resident_summary(item_count, &focus, timestamp))
+    let (count, focus) = load_resident_state(conn, timestamp)?;
+    Ok(format_resident_summary(count, &focus, timestamp))
 }
 
 fn format_resident_summary(
@@ -287,6 +309,7 @@ fn mutate(
         .map_err(|e| e.to_string())?;
     mutation(&tx, now())?;
     tx.commit().map_err(|e| e.to_string())?;
+    SUMMARY_REVISION.fetch_add(1, Ordering::Release);
     if let Err(error) = app.emit(event, ()) {
         log::warn!("工作台数据已保存，但窗口刷新通知失败: {error}");
     }
@@ -762,6 +785,29 @@ mod tests {
         assert_eq!(saved.updated_at, 42);
         assert!(save_note(&conn, "x".repeat(MAX_TEXT_BYTES + 1), 43).is_err());
         assert_eq!(load_note(&conn).unwrap().content, "最新内容");
+    }
+
+    #[test]
+    fn resident_ticks_without_reopening_db_and_retries_a_failed_invalidation() {
+        let conn = database();
+        apply_focus_action(&conn, WorkbenchFocusAction::Start, Some(30), 100).unwrap();
+        let mut cache = ResidentSummaryCache::default();
+        assert_eq!(
+            cache.read_at(0, 101, || Ok(conn)).unwrap().label,
+            "专注 00:29"
+        );
+        assert_eq!(
+            cache.read_at(0, 110, || panic!()).unwrap().label,
+            "专注 00:20"
+        );
+        assert_eq!(
+            cache.read_at(0, 131, || panic!()).unwrap().label,
+            "专注已完成"
+        );
+        assert!(cache.read_at(1, 132, || Err("busy".into())).is_err());
+        let updated = database();
+        insert_text(&updated, "新条目", 133).unwrap();
+        assert_eq!(cache.read_at(1, 133, || Ok(updated)).unwrap().item_count, 1);
     }
 
     #[test]
