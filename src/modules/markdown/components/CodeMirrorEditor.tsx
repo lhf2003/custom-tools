@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { EditorState } from '@codemirror/state';
 import { EditorView } from '@codemirror/view';
 import { buildExtensions } from '../editor/extensions';
 import { EditorToolbar } from './EditorToolbar';
+import { NoteOutline } from './NoteOutline';
+import { collectNoteHeadings, type NoteHeading } from '../editor/outline';
 import '../styles/editor.css';
 
 interface CodeMirrorEditorProps {
@@ -23,6 +25,11 @@ export function CodeMirrorEditor({
 }: CodeMirrorEditorProps) {
   const containerRef = useRef<HTMLDivElement>(null);
   const [view, setView] = useState<EditorView | null>(null);
+  const [cursorPosition, setCursorPosition] = useState(0);
+  const headings = useMemo(() => collectNoteHeadings(value), [value]);
+  const activeFrom = headings.reduce<number | null>(
+    (active, heading) => heading.from <= cursorPosition ? heading.from : active, null,
+  );
   const isUpdatingRef = useRef(false);
   const valueRef = useRef(value);
   const onChangeRef = useRef(onChange);
@@ -41,16 +48,23 @@ export function CodeMirrorEditor({
     const editorView = new EditorView({
       state: EditorState.create({
         doc: valueRef.current,
-        extensions: buildExtensions({
-          placeholder: placeholderRef.current,
-          onDocChange: (text) => {
-            isUpdatingRef.current = true;
-            onChangeRef.current(text);
-            queueMicrotask(() => {
-              isUpdatingRef.current = false;
-            });
-          },
-        }),
+        extensions: [
+          buildExtensions({
+            placeholder: placeholderRef.current,
+            onDocChange: (text) => {
+              isUpdatingRef.current = true;
+              onChangeRef.current(text);
+              queueMicrotask(() => {
+                isUpdatingRef.current = false;
+              });
+            },
+          }),
+          EditorView.updateListener.of((update) => {
+            if (update.selectionSet || update.docChanged) {
+              setCursorPosition(update.state.selection.main.head);
+            }
+          }),
+        ],
       }),
       parent: containerRef.current,
     });
@@ -77,10 +91,22 @@ export function CodeMirrorEditor({
     }
   }, [value, view]);
 
+  const navigateToHeading = (heading: NoteHeading) => {
+    if (!view) return;
+    view.dispatch({
+      selection: { anchor: heading.from },
+      effects: EditorView.scrollIntoView(heading.from, { y: 'start', yMargin: 16 }),
+    });
+    view.focus();
+  };
+
   return (
     <div className="cm-editor-root">
       <EditorToolbar view={view} />
-      <div ref={containerRef} className="cm-editor-host" />
+      <div className="cm-editor-body">
+        <div ref={containerRef} className="cm-editor-host" />
+        <NoteOutline headings={headings} activeFrom={activeFrom} onNavigate={navigateToHeading} />
+      </div>
     </div>
   );
 }
