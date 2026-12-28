@@ -8,7 +8,7 @@ import {
   FolderOpen, LayoutGrid, Loader2, Minus, PackageOpen, Pause, Pin, Play,
   Plus, RotateCcw, Search, Settings, StickyNote, Trash2, X,
 } from 'lucide-react';
-import type { WorkbenchItem, WorkbenchSnapshot } from './types';
+import type { WorkbenchFocus, WorkbenchItem, WorkbenchQuickNote } from './types';
 import type { ResidentStatus, WorkbenchWindowState } from './native';
 import type { ClipboardItemData } from '../clipboard/types';
 import { useNativeQuery } from '@/hooks/useNativeQuery';
@@ -44,14 +44,18 @@ function MaterialDialog({ title, onClose, busy = false, error, children }: { tit
 }
 
 export function WorkbenchApp() {
-  const snapshot = useNativeQuery<WorkbenchSnapshot>('get_workbench_snapshot', {}, 'workbench:changed workbench:window-state');
-  const memos = useNativeQuery<Memo[]>('list_memos', { limit: 200 }, 'memo:changed workbench:window-state');
-  const recentApps = useNativeQuery<RecentApp[]>('get_recent_apps', { limit: 6 }, 'window:shown workbench:window-state');
-  const clipboard = useNativeQuery<ClipboardItemData[]>('get_clipboard_history', { query: { limit: 20, offset: 0 } }, 'clipboard-updated workbench:window-state');
-  const recentFiles = useNativeQuery<RecentFile[]>('get_frequent_files', { limit: 20 }, 'window:shown workbench:window-state');
-  const resident = useNativeQuery<ResidentStatus>('get_resident_status', {}, 'workbench:placement');
-  const windowState = useNativeQuery<WorkbenchWindowState>('get_workbench_window_state', {}, 'workbench:window-state');
   const [source, setSource] = useState<Source>('stash');
+  const windowState = useNativeQuery<WorkbenchWindowState>('get_workbench_window_state', {}, 'workbench:window-state');
+  const visible = windowState.data?.visible ?? !!windowState.error;
+  const stash = useNativeQuery<WorkbenchItem[]>('get_workbench_items', {}, 'workbench:items-changed', visible && source === 'stash');
+  const quickNote = useNativeQuery<WorkbenchQuickNote>('get_workbench_note', {}, '', visible);
+  const timerState = useNativeQuery<WorkbenchFocus>('get_workbench_focus', {}, 'workbench:focus-changed', visible);
+  const memos = useNativeQuery<Memo[]>('list_memos', { limit: 200 }, 'memo:changed', visible);
+  const recentApps = useNativeQuery<RecentApp[]>('get_recent_apps', { limit: 6 }, 'window:shown', visible);
+  const clipboard = useNativeQuery<ClipboardItemData[]>('get_clipboard_history', { query: { limit: 20, offset: 0 } }, 'clipboard-updated', visible && source === 'clipboard');
+  const recentFiles = useNativeQuery<RecentFile[]>('get_frequent_files', { limit: 20 }, 'window:shown', visible && source === 'files');
+  const resident = useNativeQuery<ResidentStatus>('get_resident_status', {}, 'workbench:placement', visible);
+  const failedQueries = [stash, quickNote, timerState, windowState].filter((query) => query.error);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [text, setText] = useState('');
   const [todo, setTodo] = useState('');
@@ -69,15 +73,16 @@ export function WorkbenchApp() {
   const noteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const operation = useRef(false);
   const nativeDialog = useRef(false);
-  const { refresh: refreshSnapshot } = snapshot;
+  const { refresh: refreshFocus } = timerState;
+  const { accept: acceptNote } = quickNote;
 
   useEffect(() => {
-    const content = snapshot.data?.quick_note.content;
+    const content = quickNote.data?.content;
     if (content === undefined || noteSaving.current || noteDraft.current !== noteSaved.current) return;
     noteSaved.current = content;
     noteDraft.current = content;
     setNote(content);
-  }, [snapshot.data?.quick_note.content]);
+  }, [quickNote.data?.content]);
 
   const saveNote = useCallback((): Promise<boolean> => {
     if (noteTimer.current) clearTimeout(noteTimer.current);
@@ -87,11 +92,9 @@ export function WorkbenchApp() {
         while (noteDraft.current !== noteSaved.current) {
           const content = noteDraft.current;
           setNoteState('saving');
-          const committed = await invoke<WorkbenchSnapshot>('workbench_save_note', { content });
-          noteSaved.current = committed.quick_note.content;
-          // The mutation response may predate another item's update. Refresh
-          // after committing, invalidating older reads without replacing them.
-          await refreshSnapshot();
+          const committed = await invoke<WorkbenchQuickNote>('workbench_save_note', { content });
+          noteSaved.current = committed.content;
+          acceptNote(committed);
         }
         setNoteState('saved');
         const resolvedError = noteError.current;
@@ -109,7 +112,7 @@ export function WorkbenchApp() {
     const promise = save().finally(() => { noteSaving.current = null; });
     noteSaving.current = promise;
     return promise;
-  }, [refreshSnapshot]);
+  }, [acceptNote]);
 
   useEffect(() => {
     const onBlur = () => { void saveNote(); };
@@ -144,7 +147,13 @@ export function WorkbenchApp() {
   }, [run, saveNote]);
 
   useEffect(() => {
+    if (!visible) return;
+    setNow(Date.now());
     const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [visible]);
+
+  useEffect(() => {
     const frame = requestAnimationFrame(() => { void invoke('workbench_ready').catch((reason) => setError(String(reason))); });
     let disposed = false;
     let unlisten: (() => void) | undefined;
@@ -160,7 +169,7 @@ export function WorkbenchApp() {
     })).then((remove) => { if (disposed) remove(); else unlisten = remove; }).catch((reason) => { if (!disposed) setError(`工作台窗口连接失败：${String(reason)}`); });
     return () => {
       disposed = true;
-      clearInterval(timer);
+
       cancelAnimationFrame(frame);
       if (noteTimer.current) clearTimeout(noteTimer.current);
       unlisten?.();
@@ -232,17 +241,17 @@ export function WorkbenchApp() {
     if (await run(() => invoke('create_companion_intent', { text: content }))) setTodo('');
   }
 
-  const focus = snapshot.data?.focus;
+  const focus = timerState.data ?? undefined;
   const seconds = remainingFocusSeconds(focus, now);
   const focusing = focus?.status === 'running' && seconds > 0;
   const completed = focus?.status === 'completed' || (focus?.status === 'running' && seconds === 0);
   const pending = memos.data?.filter((memo) => memo.status === 'pending') ?? [];
   const completedMemos = memos.data?.filter((memo) => memo.status === 'done').slice(0, 3) ?? [];
-  const items = snapshot.data?.items ?? [];
+  const items = stash.data ?? [];
   const pinned = windowState.data?.pinned ?? false;
   useEffect(() => {
-    if (focus?.status === 'running' && seconds === 0) void refreshSnapshot();
-  }, [focus?.status, seconds, refreshSnapshot]);
+    if (visible && focus?.status === 'running' && seconds === 0) void refreshFocus();
+  }, [visible, focus?.status, seconds, refreshFocus]);
 
   return <div className="wb-shell">
     <header className="wb-toolbar" data-tauri-drag-region>
@@ -258,7 +267,7 @@ export function WorkbenchApp() {
     </header>
 
     {error && <div className="wb-message wb-error" role="alert"><AlertCircle size={16} /><span>{error}</span><button aria-label="关闭错误提示" onClick={() => setError(null)}><X size={15} /></button></div>}
-    {snapshot.error && <div className="wb-message wb-error" role="alert"><AlertCircle size={16} /><span>工作台数据加载失败。请在 FlowHub 桌面应用中打开，或重试连接。</span><button onClick={() => { void snapshot.refresh(); }}>重试</button></div>}
+    {failedQueries.length > 0 && <div className="wb-message wb-error" role="alert"><AlertCircle size={16} /><span>工作台数据加载失败。请在 FlowHub 桌面应用中打开，或重试连接。</span><button onClick={() => { failedQueries.forEach((query) => { void query.refresh(); }); }}>重试</button></div>}
 
     <main className={`wb-content ${dragging ? 'is-dragging' : ''}`}>
       <div className="wb-upper-grid">
@@ -274,12 +283,12 @@ export function WorkbenchApp() {
                 document.getElementById(`wb-tab-${SOURCES[next][0]}`)?.focus();
               }}>{label}{id === 'stash' && <span>{items.length}</span>}</button>)}
             </div>
-            <button className="wb-icon-button" title="收进一段文字" aria-label="收进一段文字" disabled={busy || !snapshot.data} onClick={() => { setText(''); setDialog({ kind: 'text' }); }}><Plus size={17} /></button>
+            <button className="wb-icon-button" title="收进一段文字" aria-label="收进一段文字" disabled={busy || !stash.data} onClick={() => { setText(''); setDialog({ kind: 'text' }); }}><Plus size={17} /></button>
           </div>
           <div className="wb-source-list" role="tabpanel" tabIndex={0} id="wb-source-panel" aria-labelledby={`wb-tab-${source}`}>
             {source === 'stash' && <>
-              {!snapshot.data && !snapshot.error && <div className="wb-empty"><Loader2 className="wb-spinner" size={22} /><p>正在读取中转站…</p></div>}
-              {snapshot.data && items.length === 0 && <div className="wb-empty"><PackageOpen size={30} strokeWidth={1.2} /><strong>先放在这里，稍后再用</strong><p>拖入文件，或收进一段文字。</p></div>}
+              {!stash.data && !stash.error && <div className="wb-empty"><Loader2 className="wb-spinner" size={22} /><p>正在读取中转站…</p></div>}
+              {stash.data && items.length === 0 && <div className="wb-empty"><PackageOpen size={30} strokeWidth={1.2} /><strong>先放在这里，稍后再用</strong><p>拖入文件，或收进一段文字。</p></div>}
               <ul className="wb-file-list">{items.map((item) => <li key={item.id} className="wb-file-row">
                 <button className="wb-file-main" title={item.path ?? item.title} onClick={() => { void openItem(item); }}>
                   <span className={`wb-file-symbol ${item.kind}`}>{item.kind === 'text' ? <StickyNote size={22} /> : item.kind === 'image' ? <FileImage size={22} /> : <File size={22} />}</span>
@@ -297,7 +306,7 @@ export function WorkbenchApp() {
               {recentFiles.error ? <div className="wb-empty"><p>常用文件加载失败</p><button className="wb-button" onClick={() => { void recentFiles.refresh(); }}>重试</button></div> : !recentFiles.data ? <div className="wb-empty" role="status"><Loader2 className="wb-spinner" size={22} /><p>正在读取常用文件…</p></div> : recentFiles.data.length === 0 ? <div className="wb-empty"><FolderOpen size={28} /><p>在 FlowHub 中打开的文件会出现在这里</p></div> : <ul className="wb-file-list">{recentFiles.data?.map((file) => <li key={file.path} className="wb-file-row"><button className="wb-file-main" onClick={() => { void run(() => invoke('open_file', { path: file.path })); }}><span className="wb-file-symbol file"><File size={21} /></span><span className="wb-file-copy"><strong>{file.name}</strong><small title={file.path}>{file.path}</small></span></button><button className="wb-icon-button" aria-label={`将 ${file.name} 收进中转站`} disabled={busy} onClick={() => { void run(() => invoke('workbench_add_files', { paths: [file.path] }), '已收进中转站'); }}><Plus size={17} /></button></li>)}</ul>}
             </>}
           </div>
-          <div className="wb-drop-zone"><Plus size={16} /><span>{dragging ? '松开，保存文件引用' : '拖入文件或文件夹，暂时放在这里'}</span><button disabled={busy || !snapshot.data} onClick={() => { void chooseFiles(); }}>选择文件</button><button disabled={busy || !snapshot.data} onClick={() => { void chooseFiles(undefined, true); }}>文件夹</button></div>
+          <div className="wb-drop-zone"><Plus size={16} /><span>{dragging ? '松开，保存文件引用' : '拖入文件或文件夹，暂时放在这里'}</span><button disabled={busy || !stash.data} onClick={() => { void chooseFiles(); }}>选择文件</button><button disabled={busy || !stash.data} onClick={() => { void chooseFiles(undefined, true); }}>文件夹</button></div>
           <p className="wb-source-note">文件保留原位置 · 文字和剪贴板图片由应用保存</p>
         </section>
 
@@ -312,7 +321,7 @@ export function WorkbenchApp() {
 
       <div className="wb-lower-grid">
         <section className="wb-focus wb-widget" aria-label="专注计时"><div className="wb-widget-heading"><h2>留一段专注</h2><span>{focusing ? '进行中' : completed ? '已完成' : focus?.status === 'paused' ? '已暂停' : '25 分钟'}</span></div><div className="wb-focus-time" aria-live="off">{focus ? formatFocusTime(seconds) : '—:—'}</div><p>{focusing ? '把注意力，留给眼前这一件事。' : completed ? '这一段完成了，起身休息一下。' : '准备好了，就从这一刻开始。'}</p><div className="wb-focus-actions"><button className="wb-focus-primary" disabled={busy || !focus} onClick={() => { void run(() => invoke('workbench_focus_action', { action: focusing ? 'pause' : focus?.status === 'paused' ? 'resume' : 'start' })); }}>{focusing ? <Pause size={15} /> : <Play size={15} />}{focusing ? '暂停专注' : focus?.status === 'paused' ? '继续专注' : completed ? '再来一段' : '开始专注'}</button><button className="wb-icon-button" title="重置为 25 分钟" aria-label="重置专注计时" disabled={busy || !focus} onClick={() => { void run(() => invoke('workbench_focus_action', { action: 'reset' })); }}><RotateCcw size={16} /></button></div></section>
-        <section className="wb-note wb-widget" aria-label="随手记"><div className="wb-widget-heading"><h2>随手记</h2><StickyNote size={16} /></div><textarea aria-label="便签内容，编辑后自动保存" placeholder="记下突然想到的事…" maxLength={20000} value={note} disabled={!snapshot.data} onBlur={() => { void saveNote(); }} onChange={(event) => { noteDraft.current = event.target.value; setNote(event.target.value); setNoteState('dirty'); if (noteTimer.current) clearTimeout(noteTimer.current); noteTimer.current = setTimeout(() => { void saveNote(); }, 700); }} /><div className="wb-note-footer"><span role="status">{!snapshot.data ? '等待连接' : noteState === 'saved' ? '已保存到本机' : noteState === 'saving' ? '正在保存…' : noteState === 'error' ? '保存失败' : '编辑中'}</span>{noteState === 'error' ? <button className="wb-text-button" onClick={() => { void saveNote(); }}>重试保存</button> : <span>{Array.from(note).length} 字</span>}</div></section>
+        <section className="wb-note wb-widget" aria-label="随手记"><div className="wb-widget-heading"><h2>随手记</h2><StickyNote size={16} /></div><textarea aria-label="便签内容，编辑后自动保存" placeholder="记下突然想到的事…" maxLength={20000} value={note} disabled={!quickNote.data} onBlur={() => { void saveNote(); }} onChange={(event) => { noteDraft.current = event.target.value; setNote(event.target.value); setNoteState('dirty'); if (noteTimer.current) clearTimeout(noteTimer.current); noteTimer.current = setTimeout(() => { void saveNote(); }, 700); }} /><div className="wb-note-footer"><span role="status">{!quickNote.data ? '等待连接' : noteState === 'saved' ? '已保存到本机' : noteState === 'saving' ? '正在保存…' : noteState === 'error' ? '保存失败' : '编辑中'}</span>{noteState === 'error' ? <button className="wb-text-button" onClick={() => { void saveNote(); }}>重试保存</button> : <span>{Array.from(note).length} 字</span>}</div></section>
         <section className="wb-launch wb-widget wb-surface" aria-label="快捷打开"><div className="wb-widget-heading"><h2>快捷打开</h2><button className="wb-icon-button" aria-label="搜索更多应用" onClick={() => { void run(() => invoke('show_launcher')); }}><Search size={17} /></button></div>{recentApps.error ? <div className="wb-empty"><p>常用应用加载失败</p><button className="wb-text-button" onClick={() => { void recentApps.refresh(); }}>重试</button></div> : !recentApps.data ? <div className="wb-empty" role="status"><Loader2 className="wb-spinner" size={22} /><p>正在读取最近应用…</p></div> : !recentApps.data.length ? <div className="wb-empty"><LayoutGrid size={27} strokeWidth={1.3} /><p>最近打开的应用，会留在这里</p><button className="wb-text-button" onClick={() => { void run(() => invoke('show_launcher')); }}>搜索应用 <ArrowUpRight size={14} /></button></div> : <div className="wb-app-grid">{recentApps.data.map((app) => <button key={app.path} title={app.name} onClick={() => { void run(() => app.path.startsWith('builtin://') ? invoke('workbench_open_main_view', { view: app.path.slice(10) }) : invoke('launch_app', { path: app.path, name: app.name })); }}>{app.icon ? <img src={app.icon} alt="" width={30} height={30} /> : <span className="wb-app-placeholder"><LayoutGrid size={23} /></span>}<span>{app.name}</span></button>)}</div>}</section>
       </div>
     </main>

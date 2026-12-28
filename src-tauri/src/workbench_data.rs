@@ -44,13 +44,6 @@ pub struct WorkbenchFocus {
     pub updated_at: i64,
 }
 
-#[derive(Debug, Clone, Serialize)]
-pub struct WorkbenchSnapshot {
-    pub items: Vec<WorkbenchItem>,
-    pub quick_note: WorkbenchQuickNote,
-    pub focus: WorkbenchFocus,
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct WorkbenchResidentSummary {
     pub label: String,
@@ -198,14 +191,7 @@ where
 }
 
 fn load_focus(conn: &Connection, now: i64) -> Result<WorkbenchFocus, String> {
-    // 读取或操作时兑现已到期状态，不依赖某个前端窗口持续运行。
-    conn.execute(
-        "UPDATE workbench_focus SET status = 'completed', remaining_seconds = 0,
-            updated_at = deadline_at, deadline_at = NULL
-         WHERE id = 1 AND status = 'running' AND deadline_at <= ?1",
-        [now],
-    )
-    .map_err(|e| e.to_string())?;
+    // 只读投影。到期时即使所有窗口都已关闭，重开后也按原截止时间展示完成。
     let mut focus = conn
         .query_row(
             "SELECT status, duration_seconds, deadline_at, remaining_seconds, updated_at
@@ -223,12 +209,19 @@ fn load_focus(conn: &Connection, now: i64) -> Result<WorkbenchFocus, String> {
         )
         .map_err(|e| e.to_string())?;
     if let Some(deadline) = focus.deadline_at {
-        focus.remaining_seconds = (deadline - now).clamp(0, focus.duration_seconds);
+        focus.remaining_seconds = deadline
+            .saturating_sub(now)
+            .clamp(0, focus.duration_seconds);
+        if deadline <= now {
+            focus.status = "completed".into();
+            focus.deadline_at = None;
+            focus.updated_at = deadline;
+        }
     }
     Ok(focus)
 }
 
-fn snapshot(conn: &Connection, now: i64) -> Result<WorkbenchSnapshot, String> {
+fn load_items(conn: &Connection) -> Result<Vec<WorkbenchItem>, String> {
     let mut stmt = conn
         .prepare(
             "SELECT id, kind, title, text, path, is_pinned, created_at, updated_at
@@ -253,28 +246,25 @@ fn snapshot(conn: &Connection, now: i64) -> Result<WorkbenchSnapshot, String> {
         .map_err(|e| e.to_string())?
         .collect::<rusqlite::Result<Vec<_>>>()
         .map_err(|e| e.to_string())?;
-    let quick_note = conn
-        .query_row(
-            "SELECT content, updated_at FROM workbench_note WHERE id = 1",
-            [],
-            |row| {
-                Ok(WorkbenchQuickNote {
-                    content: row.get(0)?,
-                    updated_at: row.get(1)?,
-                })
-            },
-        )
-        .map_err(|e| e.to_string())?;
-    Ok(WorkbenchSnapshot {
-        items,
-        quick_note,
-        focus: load_focus(conn, now)?,
-    })
+    Ok(items)
 }
 
-fn resolve_file_status(snapshot: &mut WorkbenchSnapshot) {
-    // 文件系统访问放在事务提交之后；失效或网络文件引用不能持有 SQLite 写锁。
-    for item in &mut snapshot.items {
+fn load_note(conn: &Connection) -> Result<WorkbenchQuickNote, String> {
+    conn.query_row(
+        "SELECT content, updated_at FROM workbench_note WHERE id = 1",
+        [],
+        |row| {
+            Ok(WorkbenchQuickNote {
+                content: row.get(0)?,
+                updated_at: row.get(1)?,
+            })
+        },
+    )
+    .map_err(|e| e.to_string())
+}
+
+fn resolve_file_status(items: &mut [WorkbenchItem]) {
+    for item in items {
         item.is_missing = item
             .path
             .as_ref()
@@ -282,27 +272,25 @@ fn resolve_file_status(snapshot: &mut WorkbenchSnapshot) {
     }
 }
 
-fn changed(app: &AppHandle) {
-    if let Err(error) = app.emit("workbench:changed", ()) {
-        log::warn!("工作台数据已保存，但窗口刷新通知失败: {}", error);
-    }
-}
+const ITEMS_CHANGED: &str = "workbench:items-changed";
+const FOCUS_CHANGED: &str = "workbench:focus-changed";
 
-fn mutate<F>(db: &DatabaseState, app: &AppHandle, mutation: F) -> Result<WorkbenchSnapshot, String>
-where
-    F: FnOnce(&Connection, i64) -> Result<(), String>,
-{
+fn mutate(
+    db: &DatabaseState,
+    app: &AppHandle,
+    event: &str,
+    mutation: impl FnOnce(&Connection, i64) -> Result<(), String>,
+) -> Result<(), String> {
     let mut conn = open_connection(db)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(|e| e.to_string())?;
-    let timestamp = now();
-    mutation(&tx, timestamp)?;
-    let mut result = snapshot(&tx, timestamp)?;
+    mutation(&tx, now())?;
     tx.commit().map_err(|e| e.to_string())?;
-    changed(app);
-    resolve_file_status(&mut result);
-    Ok(result)
+    if let Err(error) = app.emit(event, ()) {
+        log::warn!("工作台数据已保存，但窗口刷新通知失败: {error}");
+    }
+    Ok(())
 }
 
 fn file_name(path: &Path) -> String {
@@ -484,20 +472,32 @@ fn apply_focus_action(
 }
 
 #[tauri::command]
-pub async fn get_workbench_snapshot(
+pub async fn get_workbench_items(
     db_state: State<'_, DatabaseState>,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<Vec<WorkbenchItem>, String> {
     offload(db_state.0.clone(), |db| {
-        let mut conn = open_connection(&db)?;
-        let tx = conn
-            .transaction_with_behavior(TransactionBehavior::Immediate)
-            .map_err(|e| e.to_string())?;
-        let mut result = snapshot(&tx, now())?;
-        tx.commit().map_err(|e| e.to_string())?;
-        resolve_file_status(&mut result);
-        Ok(result)
+        let mut items = load_items(&open_connection(&db)?)?;
+        resolve_file_status(&mut items);
+        Ok(items)
     })
     .await
+}
+
+#[tauri::command]
+pub async fn get_workbench_focus(
+    db_state: State<'_, DatabaseState>,
+) -> Result<WorkbenchFocus, String> {
+    offload(db_state.0.clone(), |db| {
+        load_focus(&open_connection(&db)?, now())
+    })
+    .await
+}
+
+#[tauri::command]
+pub async fn get_workbench_note(
+    db_state: State<'_, DatabaseState>,
+) -> Result<WorkbenchQuickNote, String> {
+    offload(db_state.0.clone(), |db| load_note(&open_connection(&db)?)).await
 }
 
 #[tauri::command]
@@ -505,10 +505,10 @@ pub async fn workbench_add_files(
     db_state: State<'_, DatabaseState>,
     app_handle: AppHandle,
     paths: Vec<String>,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
         let paths = validate_paths(&paths)?;
-        mutate(&db, &app_handle, |conn, now| {
+        mutate(&db, &app_handle, ITEMS_CHANGED, |conn, now| {
             insert_files(conn, &paths, now)
         })
     })
@@ -520,9 +520,11 @@ pub async fn workbench_add_text(
     db_state: State<'_, DatabaseState>,
     app_handle: AppHandle,
     text: String,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
-        mutate(&db, &app_handle, |conn, now| insert_text(conn, &text, now))
+        mutate(&db, &app_handle, ITEMS_CHANGED, |conn, now| {
+            insert_text(conn, &text, now)
+        })
     })
     .await
 }
@@ -532,7 +534,7 @@ pub async fn workbench_collect_clipboard(
     db_state: State<'_, DatabaseState>,
     app_handle: AppHandle,
     id: i64,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
         let directory = data_directory(&db)?.join(IMAGE_DIRECTORY);
         let conn = open_connection(&db)?;
@@ -557,20 +559,22 @@ pub async fn workbench_collect_clipboard(
         } else {
             None
         };
-        let result = mutate(&db, &app_handle, |conn, now| match kind.as_str() {
-            "text" => insert_text(conn, &content, now),
-            "file" => insert_files(conn, &paths, now),
-            "image" => {
-                let destination = copied_image.as_ref().ok_or("工作台图片保存失败")?;
-                conn.execute(
-                    "INSERT INTO workbench_items(kind, title, path, created_at, updated_at)
+        let result = mutate(&db, &app_handle, ITEMS_CHANGED, |conn, now| {
+            match kind.as_str() {
+                "text" => insert_text(conn, &content, now),
+                "file" => insert_files(conn, &paths, now),
+                "image" => {
+                    let destination = copied_image.as_ref().ok_or("工作台图片保存失败")?;
+                    conn.execute(
+                        "INSERT INTO workbench_items(kind, title, path, created_at, updated_at)
                      VALUES ('image', '粘贴的图片', ?1, ?2, ?2)",
-                    params![destination.to_string_lossy(), now],
-                )
-                .map_err(|e| e.to_string())?;
-                Ok(())
+                        params![destination.to_string_lossy(), now],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    Ok(())
+                }
+                _ => Err("不支持的剪贴板内容类型".to_string()),
             }
-            _ => Err("不支持的剪贴板内容类型".to_string()),
         });
         if result.is_err() {
             if let Some(path) = copied_image {
@@ -587,11 +591,11 @@ pub async fn workbench_remove_item(
     db_state: State<'_, DatabaseState>,
     app_handle: AppHandle,
     id: i64,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
         let directory = data_directory(&db)?.join(IMAGE_DIRECTORY);
         let mut image_to_remove = None;
-        let result = mutate(&db, &app_handle, |conn, _| {
+        let result = mutate(&db, &app_handle, ITEMS_CHANGED, |conn, _| {
             image_to_remove = delete_item(conn, id)?;
             Ok(())
         });
@@ -611,9 +615,9 @@ pub async fn workbench_set_item_pinned(
     app_handle: AppHandle,
     id: i64,
     pinned: bool,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
-        mutate(&db, &app_handle, |conn, now| {
+        mutate(&db, &app_handle, ITEMS_CHANGED, |conn, now| {
             let count = conn
                 .execute(
                     "UPDATE workbench_items SET is_pinned = ?1, updated_at = ?2 WHERE id = ?3",
@@ -635,10 +639,10 @@ pub async fn workbench_relocate_file(
     app_handle: AppHandle,
     id: i64,
     path: String,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
         let path = validate_file_reference(&path)?;
-        mutate(&db, &app_handle, |conn, now| {
+        mutate(&db, &app_handle, ITEMS_CHANGED, |conn, now| {
             let count = conn
                 .execute(
                     "UPDATE workbench_items SET title = ?1, path = ?2, updated_at = ?3
@@ -655,22 +659,35 @@ pub async fn workbench_relocate_file(
     .await
 }
 
+// 随手记只有工作台一个读写方，直接返回已提交的内容，不广播全局失效事件。
+fn save_note(
+    conn: &Connection,
+    content: String,
+    updated_at: i64,
+) -> Result<WorkbenchQuickNote, String> {
+    validate_text(&content, true)?;
+    let count = conn
+        .execute(
+            "UPDATE workbench_note SET content = ?1, updated_at = ?2 WHERE id = 1",
+            params![content, updated_at],
+        )
+        .map_err(|e| e.to_string())?;
+    if count != 1 {
+        return Err("工作台便签不存在".into());
+    }
+    Ok(WorkbenchQuickNote {
+        content,
+        updated_at,
+    })
+}
+
 #[tauri::command]
 pub async fn workbench_save_note(
     db_state: State<'_, DatabaseState>,
-    app_handle: AppHandle,
     content: String,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<WorkbenchQuickNote, String> {
     offload(db_state.0.clone(), move |db| {
-        validate_text(&content, true)?;
-        mutate(&db, &app_handle, |conn, now| {
-            conn.execute(
-                "UPDATE workbench_note SET content = ?1, updated_at = ?2 WHERE id = 1",
-                params![content, now],
-            )
-            .map_err(|e| e.to_string())?;
-            Ok(())
-        })
+        save_note(&open_connection(&db)?, content, now())
     })
     .await
 }
@@ -681,9 +698,9 @@ pub async fn workbench_focus_action(
     app_handle: AppHandle,
     action: WorkbenchFocusAction,
     duration_seconds: Option<i64>,
-) -> Result<WorkbenchSnapshot, String> {
+) -> Result<(), String> {
     offload(db_state.0.clone(), move |db| {
-        mutate(&db, &app_handle, |conn, now| {
+        mutate(&db, &app_handle, FOCUS_CHANGED, |conn, now| {
             apply_focus_action(conn, action, duration_seconds, now)
         })
     })
@@ -712,12 +729,39 @@ mod tests {
     #[test]
     fn initial_state_contains_no_sample_content() {
         let conn = database();
-        let data = snapshot(&conn, 100).unwrap();
-        assert!(data.items.is_empty());
-        assert_eq!(data.quick_note.content, "");
-        assert_eq!(data.focus.status, "idle");
-        assert_eq!(data.focus.remaining_seconds, 1500);
-        assert_eq!(data.focus.deadline_at, None);
+        assert!(load_items(&conn).unwrap().is_empty());
+        assert_eq!(load_note(&conn).unwrap().content, "");
+        let focus = load_focus(&conn, 100).unwrap();
+        assert_eq!(focus.status, "idle");
+        assert_eq!(focus.remaining_seconds, 1500);
+        assert_eq!(focus.deadline_at, None);
+    }
+
+    #[test]
+    fn focus_projection_works_read_only_without_items_or_note() {
+        let conn = database();
+        apply_focus_action(&conn, WorkbenchFocusAction::Start, Some(30), 100).unwrap();
+        conn.execute_batch(
+            "DROP TABLE workbench_items; DROP TABLE workbench_note; PRAGMA query_only=ON;",
+        )
+        .unwrap();
+        assert_eq!(load_focus(&conn, 105).unwrap().remaining_seconds, 25);
+        let expired = load_focus(&conn, 160).unwrap();
+        assert_eq!(expired.status, "completed");
+        assert_eq!(expired.updated_at, 130);
+        assert_eq!(expired.deadline_at, None);
+    }
+
+    #[test]
+    fn autosave_is_independent_of_items_and_focus() {
+        let conn = database();
+        conn.execute_batch("DROP TABLE workbench_items; DROP TABLE workbench_focus;")
+            .unwrap();
+        let saved = save_note(&conn, "最新内容".into(), 42).unwrap();
+        assert_eq!(saved.content, load_note(&conn).unwrap().content);
+        assert_eq!(saved.updated_at, 42);
+        assert!(save_note(&conn, "x".repeat(MAX_TEXT_BYTES + 1), 43).is_err());
+        assert_eq!(load_note(&conn).unwrap().content, "最新内容");
     }
 
     #[test]
@@ -836,16 +880,16 @@ mod tests {
         std::fs::write(&source, "user content").unwrap();
         let conn = database();
         insert_files(&conn, &[source.clone()], 100).unwrap();
-        let mut data = snapshot(&conn, 100).unwrap();
+        let mut data = load_items(&conn).unwrap();
         resolve_file_status(&mut data);
-        assert!(!data.items[0].is_missing);
-        assert_eq!(delete_item(&conn, data.items[0].id).unwrap(), None);
+        assert!(!data[0].is_missing);
+        assert_eq!(delete_item(&conn, data[0].id).unwrap(), None);
         assert_eq!(std::fs::read_to_string(&source).unwrap(), "user content");
         insert_files(&conn, &[source.clone()], 100).unwrap();
         std::fs::remove_file(&source).unwrap();
-        let mut data = snapshot(&conn, 100).unwrap();
+        let mut data = load_items(&conn).unwrap();
         resolve_file_status(&mut data);
-        assert!(data.items[0].is_missing);
+        assert!(data[0].is_missing);
         std::fs::remove_dir(&directory).unwrap();
     }
 
@@ -871,7 +915,7 @@ mod tests {
         let conn = database();
         let text = "  第一行 📝\n第二行\n";
         insert_text(&conn, text, 100).unwrap();
-        let items = snapshot(&conn, 100).unwrap().items;
+        let items = load_items(&conn).unwrap();
         assert_eq!(items[0].text.as_deref(), Some(text));
         assert_eq!(items[0].title, "第一行 📝");
         assert!(insert_text(&conn, "  \n ", 100).is_err());
@@ -905,7 +949,7 @@ mod tests {
         assert_eq!(paths, vec![first.clone(), second.clone()]);
         let conn = database();
         insert_files(&conn, &paths, 10).unwrap();
-        assert_eq!(snapshot(&conn, 10).unwrap().items.len(), 2);
+        assert_eq!(load_items(&conn).unwrap().len(), 2);
         std::fs::remove_file(first).unwrap();
         std::fs::remove_file(second).unwrap();
         std::fs::remove_dir(&directory).unwrap();

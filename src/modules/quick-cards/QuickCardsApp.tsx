@@ -8,7 +8,7 @@ import { useNativeQuery } from '@/hooks/useNativeQuery';
 import { finiteValue, formatMetric } from '@/modules/system-monitor/metrics';
 import type { MonitorHardware, MonitorSnapshot } from '@/modules/system-monitor/types';
 import { formatFocusTime, remainingFocusSeconds } from '@/modules/workbench/focus';
-import type { WorkbenchFocus, WorkbenchSnapshot } from '@/modules/workbench/types';
+import type { WorkbenchFocus } from '@/modules/workbench/types';
 import type { QuickCardId, QuickCardsSettings } from './types';
 import { useQuickCardsMotion } from './useQuickCardsMotion';
 
@@ -114,21 +114,24 @@ function FocusCard({ focus, now, error, busy, onAction }: {
 
 export function QuickCardsApp() {
   const { shellRef, canvasRef, iconAnchorRef, motion, error: motionError } = useQuickCardsMotion();
-  const settings = useNativeQuery<QuickCardsSettings>('get_quick_cards_settings', {}, 'quick-cards:settings-changed quick-cards:window-state');
   const windowState = useNativeQuery<{ visible: boolean }>('get_quick_cards_window_state', {}, 'quick-cards:window-state');
-  const snapshot = useNativeQuery<WorkbenchSnapshot>('get_workbench_snapshot', {}, 'workbench:changed quick-cards:window-state');
-  const memos = useNativeQuery<Memo[]>('list_memos', { limit: 200 }, 'memo:changed quick-cards:window-state');
-  const monitor = useNativeQuery<MonitorSnapshot>('get_system_monitor_snapshot', {}, 'system-monitor:update quick-cards:window-state');
+  const visible = windowState.data?.visible ?? !!windowState.error;
+  const settings = useNativeQuery<QuickCardsSettings>('get_quick_cards_settings', {}, 'quick-cards:settings-changed', visible);
+  const enabled = settings.data?.filter((card) => card.enabled) ?? [];
+  const timerState = useNativeQuery<WorkbenchFocus>('get_workbench_focus', {}, 'workbench:focus-changed',
+    visible && enabled.some(({ id }) => id === 'focus'));
+  const memos = useNativeQuery<Memo[]>('list_memos', { limit: 200 }, 'memo:changed',
+    visible && enabled.some(({ id }) => id === 'todo'));
+  const monitor = useNativeQuery<MonitorSnapshot>('get_system_monitor_snapshot', {}, 'system-monitor:update',
+    visible && enabled.some(({ id }) => ['cpu', 'gpu', 'memory'].includes(id)));
   const [now, setNow] = useState(Date.now);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
   const operation = useRef(false);
-  const { refresh: refreshSnapshot } = snapshot;
+  const { refresh: refreshFocus } = timerState;
   const { refresh: refreshMemos } = memos;
-  const visible = windowState.data?.visible !== false;
-  const enabled = settings.data?.filter((card) => card.enabled) ?? [];
   const pending = memos.data?.filter((memo) => memo.status === 'pending') ?? [];
-  const focus = snapshot.data?.focus;
+  const focus = timerState.data ?? undefined;
   const seconds = remainingFocusSeconds(focus, now);
   const live = !monitor.error && monitor.data?.collector_status === 'running'
     && monitor.data.sampled_at_ms > 0 && Math.abs(now - monitor.data.sampled_at_ms) <= 5000;
@@ -151,8 +154,8 @@ export function QuickCardsApp() {
   }, [visible]);
 
   useEffect(() => {
-    if (visible && focus?.status === 'running' && seconds === 0) void refreshSnapshot();
-  }, [visible, focus?.status, seconds, refreshSnapshot]);
+    if (visible && focus?.status === 'running' && seconds === 0) void refreshFocus();
+  }, [visible, focus?.status, seconds, refreshFocus]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -192,13 +195,13 @@ export function QuickCardsApp() {
         : !enabled.length ? <div className="qc-empty"><LayoutGrid size={22} /><span>选择你想快速看到的信息</span><button className="qc-text-button" onClick={openSettings}>添加卡片<ArrowUpRight size={13} /></button></div>
           : enabled.map(({ id }) => {
             if (id === 'cpu' || id === 'gpu' || id === 'memory') return <HardwareCard key={id} kind={id} snapshot={monitor.data} live={live} error={monitor.error} onOpen={openMonitor} />;
-            if (id === 'focus') return <FocusCard key={id} focus={focus} now={now} error={snapshot.error} busy={busy} onAction={(action) => { void run(async () => { await invoke('workbench_focus_action', { action }); await refreshSnapshot(); }); }} />;
+            if (id === 'focus') return <FocusCard key={id} focus={focus} now={now} error={timerState.error} busy={busy} onAction={(action) => { void run(() => invoke('workbench_focus_action', { action })); }} />;
             return <section key={id} className="qc-card qc-todos" aria-label="待办事项">
               <header className="qc-card-heading"><h2><ListTodo size={14} />待办</h2><span className="qc-count">{memos.data && !memos.error ? pending.length : '—'}</span></header>
               {memos.error ? <div className="qc-card-empty"><AlertCircle size={18} /><span>暂时无法读取</span><button className="qc-text-button" onClick={() => { void refreshMemos(); }}>重试</button></div>
                 : !memos.data ? <div className="qc-card-empty" role="status"><span>正在读取…</span></div>
                   : !pending.length ? <div className="qc-card-empty"><CheckCheck size={23} /><span>待办都处理好了</span></div>
-                    : <ul className="qc-todo-list">{pending.slice(0, 3).map((memo) => <li key={memo.id}><button className="qc-todo-check" disabled={busy} aria-label={`完成待办：${memo.content}`} onClick={() => { void run(async () => { await invoke('set_memo_status', { id: memo.id, status: 'done' }); await refreshMemos(); }); }}><Check size={12} /></button><span title={memo.content}>{memo.content}</span></li>)}</ul>}
+                    : <ul className="qc-todo-list">{pending.slice(0, 3).map((memo) => <li key={memo.id}><button className="qc-todo-check" disabled={busy} aria-label={`完成待办：${memo.content}`} onClick={() => { void run(() => invoke('set_memo_status', { id: memo.id, status: 'done' })); }}><Check size={12} /></button><span title={memo.content}>{memo.content}</span></li>)}</ul>}
               <button className="qc-todo-more qc-text-button" onClick={openWorkbench}>{pending.length > 3 ? `查看全部 ${pending.length} 项` : '打开待办'}<ArrowUpRight size={12} /></button>
             </section>;
           })}

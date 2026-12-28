@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 /** 独立窗口读取原生数据；事件只用于失效通知，不复制业务状态。 */
-export function useNativeQuery<T>(command: string, args: Record<string, unknown>, events: string) {
+export function useNativeQuery<T>(command: string, args: Record<string, unknown>, events: string, enabled = true) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [subscriptionError, setSubscriptionError] = useState<string | null>(null);
@@ -28,7 +28,17 @@ export function useNativeQuery<T>(command: string, args: Record<string, unknown>
     }
   }, [command, argsKey]);
 
+  // 单写者直接采用提交结果，迟到的读取不得覆盖更新后的值。
+  const accept = useCallback((value: T) => {
+    request.current += 1;
+    setData(value);
+    setLoading(false);
+    setError(null);
+  }, []);
+
   useEffect(() => {
+    // 保留上次内容供重新显示的第一帧使用；重新订阅成功后只读一次。
+    if (!enabled) return;
     let disposed = false;
     active.current = true;
     setSubscriptionError(null);
@@ -48,6 +58,6 @@ export function useNativeQuery<T>(command: string, args: Record<string, unknown>
       request.current += 1;
       removers.forEach((unlisten) => unlisten());
     };
-  }, [refresh, events]);
-  return { data, error: error ?? subscriptionError, loading, refresh };
+  }, [refresh, events, enabled]);
+  return { data, error: error ?? subscriptionError, loading, refresh, accept };
 }

@@ -26,7 +26,7 @@ const fixture = `
 import {mockIPC,mockWindows} from '/node_modules/@tauri-apps/api/mocks.js';
 import {emit} from '/node_modules/@tauri-apps/api/event.js';
 mockWindows('quick-cards');
-window.__fixture={theme:'light',state:'normal',calls:[],motion:{phase:'open',progress:1,target:1,duration_ms:0,revision:1,edge:'bottom',width:Math.min(860,innerWidth),height:Math.min(250,innerHeight),source_width:236,source_height:36,source_icon_x:13.5,source_icon_y:15.5,scale_factor:1,caption:'快速卡片',reduced_motion:false},settings:['cpu','gpu','memory','todo','focus'].map(id=>({id,enabled:true})),memos:[{id:1,content:'检查今天的通话记录',status:'pending'},{id:2,content:'整理本周工作计划',status:'pending'}],focus:{status:'idle',duration_seconds:1500,remaining_seconds:1500,deadline_at:null,updated_at:0}};
+window.__fixture={visible:true,theme:'light',state:'normal',calls:[],motion:{phase:'open',progress:1,target:1,duration_ms:0,revision:1,edge:'bottom',width:Math.min(860,innerWidth),height:Math.min(250,innerHeight),source_width:236,source_height:36,source_icon_x:13.5,source_icon_y:15.5,scale_factor:1,caption:'快速卡片',reduced_motion:false},settings:['cpu','gpu','memory','todo','focus'].map(id=>({id,enabled:true})),memos:[{id:1,content:'检查今天的通话记录',status:'pending'},{id:2,content:'整理本周工作计划',status:'pending'}],focus:{status:'idle',duration_seconds:1500,remaining_seconds:1500,deadline_at:null,updated_at:0}};
 const savedSettings=localStorage.getItem('fixture-quick-cards-settings');
 if(savedSettings)window.__fixture.settings=JSON.parse(savedSettings);
 window.__emit=emit;
@@ -37,19 +37,21 @@ mockIPC((cmd,args={})=>{
     case 'get_settings':return {theme:f.theme,panel_alpha:0.72};
     case 'get_quick_cards_settings':return structuredClone(f.settings);
     case 'set_quick_cards_settings':f.settings=structuredClone(args.cards);localStorage.setItem('fixture-quick-cards-settings',JSON.stringify(f.settings));queueMicrotask(()=>emit('quick-cards:settings-changed'));return f.settings;
-    case 'get_quick_cards_window_state':return {visible:true};
+    case 'get_quick_cards_window_state':return {visible:f.visible};
     case 'get_quick_cards_motion':return structuredClone(f.motion);
     case 'set_quick_cards_reduced_motion':f.motion.reduced_motion=args.reduced;return null;
     case 'get_workbench_window_state':return {visible:true,pinned:false};
     case 'get_resident_status':return {enabled:true,available:true,reason:null,edge:'bottom',density:'full',scale_factor:1,bounds:null,taskbar_bounds:null};
-    case 'get_workbench_snapshot':return {items:[],quick_note:{content:'',updated_at:0},focus:structuredClone(f.focus)};
+    case 'get_workbench_items':return [];
+    case 'get_workbench_note':return {content:'',updated_at:0};
+    case 'get_workbench_focus':return structuredClone(f.focus);
     case 'list_memos':return structuredClone(f.memos);
     case 'set_memo_status':f.memos.find(m=>m.id===args.id).status=args.status;queueMicrotask(()=>emit('memo:changed'));return null;
     case 'workbench_focus_action':
       if(args.action==='start'||args.action==='resume'){f.focus.status='running';f.focus.deadline_at=Date.now()/1000+f.focus.remaining_seconds;}
       if(args.action==='pause'){f.focus.remaining_seconds=Math.ceil(f.focus.deadline_at-Date.now()/1000);f.focus.status='paused';f.focus.deadline_at=null;}
       if(args.action==='reset'){f.focus.status='idle';f.focus.deadline_at=null;f.focus.remaining_seconds=1500;}
-      queueMicrotask(()=>emit('workbench:changed'));return null;
+      queueMicrotask(()=>emit('workbench:focus-changed'));return null;
     case 'get_system_monitor_snapshot':
       if(f.state==='error')throw new Error('测试夹具：采集失败');
       return {sampled_at_ms:Date.now()-(f.state==='stale'?10000:0),collector_status:'running',issues:[],fps:{status:'stopped'},hardware:f.state==='empty'?[]:[
@@ -97,7 +99,7 @@ async function setMorphViewport(progress) {
 }
 async function readCounts() {
   return page.evaluate(() => {
-    const commands = ['get_settings', 'get_quick_cards_settings', 'get_quick_cards_window_state', 'get_quick_cards_motion', 'get_workbench_snapshot', 'list_memos', 'get_system_monitor_snapshot'];
+    const commands = ['get_settings', 'get_quick_cards_settings', 'get_quick_cards_window_state', 'get_quick_cards_motion', 'get_workbench_focus', 'list_memos', 'get_system_monitor_snapshot'];
     return Object.fromEntries(commands.map(cmd => [cmd, window.__fixture.calls.filter(call => call.cmd === cmd).length]));
   });
 }
@@ -186,6 +188,29 @@ try {
     assert.ok(await page.evaluate(() => window.__fixture.calls.some(call => call.cmd === 'workbench_open_main_view' && call.args.view === 'settings')));
     await page.evaluate(async () => { window.__fixture.settings = ['cpu', 'gpu', 'memory', 'todo', 'focus'].map(id => ({ id, enabled: true })); await window.__emit('quick-cards:settings-changed'); });
     await page.locator('.qc-card').nth(4).waitFor();
+  });
+  await check('hidden cards stop reading and reopen with one fresh read per domain', async () => {
+    const visible = async (value) => {
+      await page.evaluate(async next => {
+        window.__fixture.visible = next;
+        await window.__emit('quick-cards:window-state', { visible: next });
+      }, value);
+      await nextFrames();
+    };
+    await visible(false);
+    const before = await readCounts();
+    await page.evaluate(async () => {
+      for (const name of ['workbench:items-changed', 'workbench:focus-changed', 'memo:changed', 'system-monitor:update']) {
+        await window.__emit(name);
+      }
+    });
+    await nextFrames();
+    assert.deepEqual(await readCounts(), before);
+    await visible(true);
+    const after = await readCounts();
+    for (const name of ['get_quick_cards_settings', 'get_workbench_focus', 'list_memos', 'get_system_monitor_snapshot']) {
+      assert.equal(after[name] - before[name], 1, name);
+    }
   });
   await check('complete todo refreshes shared state', async () => {
     await page.getByRole('button', { name: '完成待办：检查今天的通话记录' }).click();

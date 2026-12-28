@@ -39,7 +39,9 @@ mockIPC((cmd,args={})=>{
   switch(cmd){
     case 'get_setting': return args.key==='theme'?window.__themeFixtureMode:null;
     case 'get_settings': return {theme:window.__themeFixtureMode,panel_alpha:0.72};
-    case 'get_workbench_snapshot':return {items:[],quick_note:{content:'主题回归测试',updated_at:0},focus:{status:'idle',duration_seconds:1500,remaining_seconds:1500,deadline_at:null,updated_at:0}};
+    case 'get_workbench_items':return [];
+    case 'get_workbench_note':return {content:'主题回归测试',updated_at:0};
+    case 'get_workbench_focus':return {status:'idle',duration_seconds:1500,remaining_seconds:1500,deadline_at:null,updated_at:0};
     case 'get_workbench_window_state':return {visible:true,pinned:false};
     case 'get_resident_status':return {enabled:true,available:true,reason:null,edge:'bottom',density:'full',scale_factor:1,bounds:null,taskbar_bounds:null};
     default: if(/^(list_|get_)/.test(cmd))return [];return null;
