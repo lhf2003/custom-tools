@@ -156,7 +156,8 @@ fn pointer_outside(shared: &Arc<Mutex<Shared>>) -> Option<bool> {
     )
 }
 
-struct Snapshot {
+#[derive(Clone, Copy)]
+pub(super) struct Snapshot {
     parent: isize,
     bar: PixelRect,
     work_area: PixelRect,
@@ -222,7 +223,15 @@ pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Atomic
                     .map(|s| (s.status.enabled, s.resident_handle))
                     .unwrap_or((false, 0));
                 if enabled && !queued.swap(true, Ordering::AcqRel) {
-                    let result = sample(&automation, resident_handle);
+                    let result = taskbars().map(|parents| {
+                        parents
+                            .into_iter()
+                            .map(|parent| {
+                                let snapshot = sample(&automation, parent);
+                                (parent.0 as isize, snapshot)
+                            })
+                            .collect()
+                    });
                     // Only read the count and timer row off the UI thread; no file previews.
                     let summary = if result.is_ok() {
                         let result = app
@@ -280,7 +289,7 @@ pub(super) fn start(app: AppHandle, shared: Arc<Mutex<Shared>>, stop: Arc<Atomic
     }
 }
 
-fn schedule(app: &AppHandle, shared: &Arc<Mutex<Shared>>, result: Result<Snapshot, String>) {
+fn schedule(app: &AppHandle, shared: &Arc<Mutex<Shared>>, result: Samples) {
     let on_main = app.clone();
     let shared = shared.clone();
     let _ = app.run_on_main_thread(move || apply(&on_main, &shared, result, None));
@@ -295,11 +304,31 @@ fn rect(rect: RECT) -> PixelRect {
     }
 }
 
-fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapshot, String> {
+type Samples = Result<Vec<(isize, Result<Snapshot, String>)>, String>;
+
+fn taskbars() -> Result<Vec<HWND>, String> {
+    unsafe {
+        use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
+        let primary = FindWindowW(w!("Shell_TrayWnd"), None).map_err(|_| "未找到主任务栏")?;
+        let mut shell_pid = 0;
+        GetWindowThreadProcessId(primary, Some(&mut shell_pid));
+        let mut parents = vec![primary];
+        let mut after = None;
+        while let Ok(hwnd) = FindWindowExW(None, after, w!("Shell_SecondaryTrayWnd"), None) {
+            after = Some(hwnd);
+            let mut pid = 0;
+            GetWindowThreadProcessId(hwnd, Some(&mut pid));
+            if pid == shell_pid && pid != 0 {
+                parents.push(hwnd);
+            }
+        }
+        Ok(parents)
+    }
+}
+
+fn sample(automation: &IUIAutomation2, parent: HWND) -> Result<Snapshot, String> {
     unsafe {
         let _dpi = DpiContext::new(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-        let parent =
-            FindWindowW(w!("Shell_TrayWnd"), None).map_err(|_| "未找到 Windows 主任务栏")?;
         if !IsWindowVisible(parent).as_bool() {
             return Err("任务栏暂时不可见".into());
         }
@@ -340,14 +369,13 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
         } else {
             return Err("任务栏尚未停靠到屏幕边缘".into());
         };
-        let notification = FindWindowExW(Some(parent), None, w!("TrayNotifyWnd"), None)
-            .map_err(|_| "无法确认系统通知区位置")?;
-        let mut notification_rect = RECT::default();
-        GetWindowRect(notification, &mut notification_rect)
-            .map_err(|_| "无法读取系统通知区位置")?;
-        let notification_rect = rect(notification_rect);
-        if notification_rect.width <= 0 || notification_rect.height <= 0 {
-            return Err("系统通知区尚未就绪".into());
+        let mut occupied = Vec::new();
+        if let Ok(notification) = FindWindowExW(Some(parent), None, w!("TrayNotifyWnd"), None) {
+            let mut bounds = RECT::default();
+            GetWindowRect(notification, &mut bounds).map_err(|_| "无法读取通知区")?;
+            occupied.push(rect(bounds));
+        } else if Some(parent) == FindWindowW(w!("Shell_TrayWnd"), None).ok() {
+            return Err("无法确认主任务栏通知区".into());
         }
         let root = automation
             .ElementFromHandle(parent)
@@ -376,7 +404,7 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
         let cached_root = root
             .BuildUpdatedCache(&cache)
             .map_err(|e| format!("任务栏按钮检测失败：{e}"))?;
-        let mut occupied = vec![notification_rect];
+
         let mut has_task_controls = false;
         let own_pid = std::process::id() as i32;
         let mut pending = vec![cached_root];
@@ -387,14 +415,7 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
                 return Err("任务栏布局超出可安全识别范围".into());
             }
             // WebView2 可能由独立进程提供 UIA 节点；按原生宿主剪掉整棵自有子树。
-            if (resident_handle != 0
-                && element
-                    .CachedNativeWindowHandle()
-                    .map_err(|e| e.to_string())?
-                    .0 as isize
-                    == resident_handle)
-                || element.CachedProcessId().map_err(|e| e.to_string())? == own_pid
-            {
+            if element.CachedProcessId().map_err(|e| e.to_string())? == own_pid {
                 continue;
             }
             // UIA 对已缓存但为空的子集合返回 S_OK + null；Rust 的非空接口投影不能表达它。
@@ -418,6 +439,10 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
             {
                 continue;
             }
+            let class = element
+                .CachedClassName()
+                .map_err(|e| e.to_string())?
+                .to_string();
             let kind = element.CachedControlType().map_err(|e| e.to_string())?;
             if ![
                 UIA_ButtonControlTypeId,
@@ -431,6 +456,8 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
                 UIA_TabItemControlTypeId,
             ]
             .contains(&kind)
+                && !class.starts_with("SystemTray.")
+                && class != "ClockButton"
             {
                 continue;
             }
@@ -448,10 +475,6 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
             }
             let id = element
                 .CachedAutomationId()
-                .map_err(|e| e.to_string())?
-                .to_string();
-            let class = element
-                .CachedClassName()
                 .map_err(|e| e.to_string())?
                 .to_string();
             if id == "StartButton" || class.contains("TaskListButtonAutomationPeer") {
@@ -475,55 +498,133 @@ fn sample(automation: &IUIAutomation2, resident_handle: isize) -> Result<Snapsho
     }
 }
 
+// Entries and HWND operations are reconciled on the UI thread. A failed bar
+// loses only its own child, leaving the other monitors usable.
 fn apply(
     app: &AppHandle,
     shared: &Arc<Mutex<Shared>>,
-    sample: Result<Snapshot, String>,
+    samples: Samples,
     summary: Option<&crate::workbench_data::WorkbenchResidentSummary>,
 ) {
-    let enabled = shared.lock().map(|s| s.status.enabled).unwrap_or(false);
-    if !enabled {
-        return;
-    }
     let previous = match shared.lock() {
-        Ok(s) => s.status.clone(),
-        Err(_) => return,
+        Ok(state) if state.status.enabled => state.status.clone(),
+        _ => return,
     };
-    let result = apply_snapshot(app, shared, sample, summary);
-    if let Err(reason) = result {
-        let handle = shared.lock().map(|s| s.resident_handle).unwrap_or(0);
-        let hwnd = HWND(handle as *mut c_void);
-        if resident_window::is_resident(hwnd) {
-            let _ = resident_window::hide(hwnd);
+    let mut available = Vec::new();
+    let mut reason = "没有可用的任务栏入口".to_string();
+    match samples {
+        Ok(bars) => {
+            for (parent, result) in bars {
+                match result.and_then(|s| apply_snapshot(app, shared, s, summary)) {
+                    Ok(()) => available.push(parent),
+                    Err(error) => reason = error,
+                }
+            }
         }
-        if let Ok(mut state) = shared.lock() {
+        Err(error) => reason = error,
+    }
+    let (obsolete, lost_active) = {
+        let mut state = shared.lock().unwrap();
+        let stale: Vec<_> = state
+            .residents
+            .keys()
+            .copied()
+            .filter(|parent| !available.contains(parent))
+            .collect();
+        let lost =
+            stale.contains(&state.parent) && (state.quick_window.visible || state.desired_visible);
+        let obsolete: Vec<_> = stale
+            .into_iter()
+            .filter_map(|key| state.residents.remove(&key))
+            .collect();
+        (obsolete, lost)
+    };
+    if lost_active {
+        let _ = end_resident_session(app);
+    }
+    for (handle, _) in obsolete {
+        let hwnd = HWND(handle as *mut _);
+        if resident_window::is_resident(hwnd) {
+            let _ = resident_window::destroy(hwnd);
+        }
+    }
+    let (status, reposition) = {
+        let mut state = shared.lock().unwrap();
+        let selected = if available.contains(&state.parent) {
+            Some(state.parent)
+        } else {
+            available.first().copied()
+        };
+        if let Some(parent) = selected {
+            select(&mut state, parent);
+        } else {
+            state.parent = 0;
+            state.resident_handle = 0;
+            state.work_area = None;
+            state.status.bounds = None;
+            state.status.edge = None;
+            state.status.taskbar_bounds = None;
             state.status.available = false;
             state.status.reason = Some(reason);
-            state.status.bounds = None;
         }
-    }
-    let status = match shared.lock() {
-        Ok(s) => s.status.clone(),
-        Err(_) => return,
+        state.caption = summary
+            .filter(|s| s.focus_active)
+            .map(|s| s.label.clone())
+            .unwrap_or_else(|| "快速卡片".into());
+        (state.status.clone(), state.quick_window.visible)
     };
-    if status != previous {
-        if status.available {
-            let parent = shared.lock().map(|s| s.parent).unwrap_or(0);
-            log::info!("Resident placement parent={parent:#x} edge={:?} density={:?} scale={} bounds={:?} taskbar={:?}", status.edge, status.density, status.scale_factor, status.bounds, status.taskbar_bounds);
-        } else {
-            log::info!(
-                "Resident unavailable: {}",
-                status.reason.as_deref().unwrap_or("unknown")
-            );
-        }
+    if previous != status {
         emit_placement(app, &status);
+    }
+    if reposition {
+        let _ = update_quick_cards_placement(app);
     }
 }
 
+fn select(state: &mut Shared, parent: isize) {
+    let (handle, snapshot) = state.residents[&parent];
+    let (bounds, density) = snapshot.placement.expect("stored resident has placement");
+    state.parent = parent;
+    state.resident_handle = handle;
+    state.work_area = Some(snapshot.work_area);
+    state.status.available = true;
+    state.status.reason = None;
+    state.status.bounds = Some(bounds);
+    state.status.density = density;
+    state.status.edge = Some(snapshot.edge);
+    state.status.scale_factor = snapshot.scale;
+    state.status.taskbar_bounds = Some(snapshot.bar);
+}
+
+pub(super) fn select_trigger(app: &AppHandle, hwnd: HWND) -> Result<(), String> {
+    let shared = shared(app)?;
+    let parent = unsafe { GetParent(hwnd) }.map_err(|e| e.to_string())?;
+    ensure_current_taskbar(parent)?;
+    let key = parent.0 as isize;
+    let switching = {
+        let state = shared.lock().map_err(|_| "卡片状态不可用")?;
+        if !state.status.enabled
+            || state.residents.get(&key).map(|item| item.0) != Some(hwnd.0 as isize)
+        {
+            return Err("任务栏入口已失效".into());
+        }
+        state.parent != key
+    };
+    if switching {
+        end_resident_session(app)?;
+        let status = {
+            let mut state = shared.lock().unwrap();
+            select(&mut state, key);
+            state.status.clone()
+        };
+        emit_placement(app, &status);
+    }
+    Ok(())
+}
+
 fn ensure_current_taskbar(parent: HWND) -> Result<(), String> {
-    // IsWindow 只能判断句柄存在，无法排除 Explorer 重启后句柄被其他窗口复用。
-    if unsafe { FindWindowW(w!("Shell_TrayWnd"), None) }.ok() != Some(parent) {
-        return Err("任务栏身份已变化，等待重新检测".into());
+    if !taskbars()?.contains(&parent) {
+        return Err("任务栏身份已变化".into());
     }
     Ok(())
 }
@@ -531,35 +632,19 @@ fn ensure_current_taskbar(parent: HWND) -> Result<(), String> {
 fn apply_snapshot(
     app: &AppHandle,
     shared: &Arc<Mutex<Shared>>,
-    sample: Result<Snapshot, String>,
+    snapshot: Snapshot,
     summary: Option<&crate::workbench_data::WorkbenchResidentSummary>,
 ) -> Result<(), String> {
-    let snapshot = match sample {
-        Ok(value) => value,
-        Err(error) => {
-            let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;
-            state.work_area = None;
-            state.status.taskbar_bounds = None;
-            state.status.edge = None;
-            return Err(error);
-        }
-    };
     let parent = HWND(snapshot.parent as *mut c_void);
     ensure_current_taskbar(parent)?;
-    {
-        let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;
-        state.work_area = Some(snapshot.work_area);
-        state.status.taskbar_bounds = Some(snapshot.bar);
-        state.status.edge = Some(snapshot.edge);
-        state.status.scale_factor = snapshot.scale;
-    }
-    let (bounds, density) = snapshot.placement.ok_or("任务栏没有足够的安全空闲空间")?;
-    let existing = HWND(
-        shared
-            .lock()
-            .map_err(|_| "工作台状态不可用")?
-            .resident_handle as *mut c_void,
-    );
+    let (bounds, _) = snapshot.placement.ok_or("任务栏没有足够的安全空闲空间")?;
+    let previous = shared
+        .lock()
+        .unwrap()
+        .residents
+        .get(&snapshot.parent)
+        .copied();
+    let existing = HWND(previous.map_or(0, |e| e.0) as *mut c_void);
     let reusable = resident_window::is_resident(existing)
         && unsafe { GetParent(existing).ok() } == Some(parent);
     let hwnd = if reusable {
@@ -572,19 +657,17 @@ fn apply_snapshot(
         // 独立原生子窗口承接任务栏输入，工作台仍使用原有 WebView。
         let _dpi = unsafe { DpiContext::new(GetWindowDpiAwarenessContext(parent)) };
         let hwnd = resident_window::create(app, parent)?;
-        let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;
-        state.parent = snapshot.parent;
-        state.resident_handle = hwnd.0 as isize;
+        shared
+            .lock()
+            .unwrap()
+            .residents
+            .insert(snapshot.parent, (hwnd.0 as isize, snapshot));
         hwnd
     };
-    let (geometry_changed, was_available) = {
-        let state = shared.lock().map_err(|_| "工作台状态不可用")?;
-        (
-            !reusable || state.status.bounds != Some(bounds),
-            state.status.available,
-        )
-    };
-    if geometry_changed || !was_available {
+    if !reusable
+        || previous.and_then(|e| e.1.placement) != snapshot.placement
+        || !unsafe { IsWindowVisible(hwnd) }.as_bool()
+    {
         ensure_current_taskbar(parent)?;
         let mut position = POINT {
             x: bounds.x,
@@ -606,17 +689,12 @@ fn apply_snapshot(
         }
         .map_err(|e| format!("任务栏入口布局失败：{e}"))?;
     }
-    let (expanded, reposition_quick_cards) = {
-        let mut state = shared.lock().map_err(|_| "工作台状态不可用")?;
-        state.status.bounds = Some(bounds);
-        state.status.density = density;
-        state.status.available = true;
-        state.status.reason = None;
-        state.caption = summary
-            .filter(|value| value.focus_active)
-            .map(|value| value.label.clone())
-            .unwrap_or_else(|| "快速卡片".into());
-        (state.quick_window.visible, state.quick_window.visible)
+    let expanded = {
+        let mut state = shared.lock().unwrap();
+        state
+            .residents
+            .insert(snapshot.parent, (hwnd.0 as isize, snapshot));
+        state.parent == snapshot.parent && state.quick_window.visible
     };
     resident_window::update(
         hwnd,
@@ -647,8 +725,6 @@ fn apply_snapshot(
             .map_err(|e| format!("任务栏入口显示层级调整失败：{e}"))?;
         }
     }
-    if reposition_quick_cards {
-        update_quick_cards_placement(app)?;
-    }
+
     Ok(())
 }

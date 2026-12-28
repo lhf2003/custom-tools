@@ -423,7 +423,9 @@ unsafe extern "system" fn window_proc(
             (*context).hover_pending = false;
             if preview {
                 let app = (*context).app.clone();
-                if let Err(error) = super::request_quick_cards(app, super::OpenSource::Hover) {
+                if let Err(error) = super::probe::select_trigger(&app, hwnd)
+                    .and_then(|_| super::request_quick_cards(app, super::OpenSource::Hover))
+                {
                     log::warn!("[resident-native] hover preview failed: {error}");
                 }
             }
@@ -457,7 +459,9 @@ unsafe extern "system" fn window_proc(
             let _ = InvalidateRect(Some(hwnd), None, false);
             if clicked {
                 log::debug!("[resident-native] click");
-                if let Err(error) = super::toggle_quick_cards(app) {
+                if let Err(error) = super::probe::select_trigger(&app, hwnd)
+                    .and_then(|_| super::toggle_quick_cards(app))
+                {
                     log::warn!("[resident-native] click failed: {error}");
                 }
             }

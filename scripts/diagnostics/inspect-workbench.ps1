@@ -1,7 +1,7 @@
 #Requires -Version 7.0
 <#
 .SYNOPSIS
-读取 FlowHub 窗口与主任务栏的原生几何信息，输出 JSON 验收证据。
+读取 FlowHub 窗口与各显示器任务栏的原生几何信息，输出 JSON 验收证据。
 .DESCRIPTION
 默认只检查名为 flowhub 的进程；ProcessId 可限定其中一个实例。
 窗口枚举及 GetWindowRect 在当前线程 PMv2 上下文中完成，输出物理屏幕像素。
@@ -114,6 +114,7 @@ namespace FlowHub.Diagnostics
         public string CoordinateSpace = "physical-screen-pixels (PerMonitorAwareV2)";
         public string Mode = "read-only";
         public WindowEvidence MainTaskbar;
+        public WindowEvidence[] Taskbars;
         public WindowEvidence[] Windows;
         public ProcessEvidence[] Processes;
         public ResidentEvidence[] Residents;
@@ -353,9 +354,17 @@ namespace FlowHub.Diagnostics
                     }
                     return true;
                 };
-                EnumWindows(collect, IntPtr.Zero);
-                if (taskbar != IntPtr.Zero) EnumChildWindows(taskbar, collect, IntPtr.Zero);
-                else findings.Add("Primary Shell_TrayWnd was not found.");
+                var bars = new List<WindowEvidence>();
+                EnumWindows(delegate(IntPtr hwnd, IntPtr extra) {
+                    var klass = new StringBuilder(128);
+                    GetClassNameW(hwnd, klass, klass.Capacity);
+                    if (hwnd == taskbar || klass.ToString() == "Shell_SecondaryTrayWnd") {
+                        bars.Add(ReadWindow(hwnd, "taskbar"));
+                        EnumChildWindows(hwnd, collect, IntPtr.Zero);
+                    }
+                    return collect(hwnd, extra);
+                }, IntPtr.Zero);
+                if (taskbar == IntPtr.Zero) findings.Add("Primary Shell_TrayWnd was not found.");
                 var processes = new List<ProcessEvidence>();
                 var residents = new List<ResidentEvidence>();
                 foreach (WindowEvidence window in windows)
@@ -380,10 +389,11 @@ namespace FlowHub.Diagnostics
                 }
                 if (processIds.Length == 0) findings.Add("No FlowHub process is running.");
                 foreach (WindowEvidence window in windows)
-                    if (window.Role == "resident" && (!window.WS_CHILD || window.ParentHwnd != Hex(taskbar)))
-                        findings.Add("Resident parent/WS_CHILD does not match the primary taskbar: " + window.Hwnd);
+                    if (window.Role == "resident" && (!window.WS_CHILD || !bars.Exists(bar => bar.Hwnd == window.ParentHwnd)))
+                        findings.Add("Resident parent/WS_CHILD does not match a taskbar: " + window.Hwnd);
                 return new InspectionEvidence {
                     CapturedAtUtc = DateTime.UtcNow.ToString("o"),
+                    Taskbars = bars.ToArray(),
                     MainTaskbar = taskbar == IntPtr.Zero ? null : ReadWindow(taskbar, "taskbar"),
                     Windows = windows.ToArray(),
                     Processes = processes.ToArray(),

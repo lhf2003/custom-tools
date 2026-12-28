@@ -51,6 +51,8 @@ pub struct QuickCardsWindowState {
 
 struct Shared {
     status: ResidentStatus,
+    #[cfg(windows)]
+    residents: std::collections::BTreeMap<isize, (isize, probe::Snapshot)>,
     parent: isize,
     resident_handle: isize,
     workbench_ready: bool,
@@ -104,6 +106,8 @@ pub fn init(app: &AppHandle) {
             bounds: None,
             taskbar_bounds: None,
         },
+        #[cfg(windows)]
+        residents: Default::default(),
         parent: 0,
         resident_handle: 0,
         workbench_ready: false,
@@ -152,10 +156,11 @@ pub fn shutdown(app: &AppHandle) {
         state.stop.store(true, Ordering::Release);
         #[cfg(windows)]
         {
-            let handle = state.shared.lock().map(|s| s.resident_handle).unwrap_or(0);
-            let hwnd = windows::Win32::Foundation::HWND(handle as *mut _);
-            if resident_window::is_resident(hwnd) {
-                let _ = resident_window::destroy(hwnd);
+            for handle in resident_handles(&state.shared) {
+                let hwnd = windows::Win32::Foundation::HWND(handle as *mut _);
+                if resident_window::is_resident(hwnd) {
+                    let _ = resident_window::destroy(hwnd);
+                }
             }
         }
     }
@@ -214,13 +219,11 @@ pub fn apply_theme(app: &AppHandle, mode: &str) -> Result<(), String> {
     }
     #[cfg(windows)]
     if let Ok(shared) = shared(app) {
-        let handle = shared
-            .lock()
-            .map_err(|_| "工作台状态不可用")?
-            .resident_handle;
-        let hwnd = windows::Win32::Foundation::HWND(handle as *mut _);
-        if resident_window::is_resident(hwnd) {
-            resident_window::refresh_theme(hwnd);
+        for handle in resident_handles(&shared) {
+            let hwnd = windows::Win32::Foundation::HWND(handle as *mut _);
+            if resident_window::is_resident(hwnd) {
+                resident_window::refresh_theme(hwnd);
+            }
         }
     }
     Ok(())
@@ -490,6 +493,45 @@ fn quick_cards_client_size(
         let _ = (window, scale);
         Ok((destination.width, destination.height))
     }
+}
+
+#[cfg(windows)]
+fn resident_handles(shared: &Mutex<Shared>) -> Vec<isize> {
+    shared
+        .lock()
+        .map(|s| s.residents.values().map(|e| e.0).collect())
+        .unwrap_or_default()
+}
+
+// Finish the old screen's session before starting a morph at the new capsule.
+#[cfg(windows)]
+fn end_resident_session(app: &AppHandle) -> Result<(), String> {
+    let shared = shared(app)?;
+    {
+        let mut state = shared.lock().map_err(|_| "卡片状态不可用")?;
+        state.desired_visible = false;
+        if !state.quick_window.visible {
+            return Ok(());
+        }
+    }
+    crate::native_popup::close_owner(app, QUICK_CARDS);
+    suppress_resident(app, false);
+    let window = app
+        .get_webview_window(QUICK_CARDS)
+        .ok_or("快速卡片窗口未创建")?;
+    window.hide().map_err(|e| e.to_string())?;
+    let mut state = shared.lock().unwrap();
+    state.desired_visible = false;
+    state.hover_open = false;
+    state.reopen_armed = false;
+    state.motion.retarget(false, Instant::now());
+    state.motion.finish();
+    state.quick_window.visible = false;
+    emit_motion(app, &state);
+    emit_quick_window_state(app, state.quick_window);
+    drop(state);
+    crate::system_monitor::runtime::set_quick_cards_visible(app, false);
+    Ok(())
 }
 
 fn suppress_resident(app: &AppHandle, suppressed: bool) {
@@ -967,14 +1009,11 @@ pub fn set_resident_enabled(app: AppHandle, enabled: bool) -> Result<(), String>
         .map_err(|e| e.to_string())?;
         #[cfg(windows)]
         {
-            let hwnd = windows::Win32::Foundation::HWND(
-                shared
-                    .lock()
-                    .map_err(|_| "工作台状态不可用")?
-                    .resident_handle as *mut _,
-            );
-            if resident_window::is_resident(hwnd) {
-                resident_window::hide(hwnd)?;
+            for handle in resident_handles(&shared) {
+                let hwnd = windows::Win32::Foundation::HWND(handle as *mut _);
+                if resident_window::is_resident(hwnd) {
+                    resident_window::hide(hwnd)?;
+                }
             }
         }
     }
