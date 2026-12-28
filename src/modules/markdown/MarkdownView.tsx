@@ -8,6 +8,7 @@ import { useToastStore } from '@/stores/toastStore';
 import type { NoteItemData, CreateNoteRequest } from './types';
 import { changeNotePath, editNote, useNoteDocument } from './hooks/noteDocument';
 import { useNotes } from './hooks/useNotes';
+import { useNoteFullscreen } from './hooks/useNoteFullscreen';
 import { Modal, EmptyState, SortableNoteTree, ErrorBoundary, CodeMirrorEditor, ContextMenu, MenuIcons, DeleteConfirmDialog } from './components';
 import { exportNoteAsImage } from './utils/export';
 import type { MenuItem } from './components/ContextMenu';
@@ -207,8 +208,7 @@ export function MarkdownView() {
     };
   }, [openCreateModal]);
 
-  // Editor fullscreen state - hides sidebar when true
-  const [isEditorFullscreen, setIsEditorFullscreen] = useState(false);
+  const { isFullscreen, isChangingFullscreen, toggleFullscreen } = useNoteFullscreen();
 
   // View-level shortcuts: Ctrl+N new note, Ctrl+F focus search
   const searchInputRef = useRef<HTMLInputElement>(null);
@@ -230,7 +230,6 @@ export function MarkdownView() {
       } else if (key === 'f') {
         // Let the editor keep its own find while typing inside it
         if (target.isContentEditable) return;
-        if (isEditorFullscreen) return;
         e.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
@@ -239,7 +238,7 @@ export function MarkdownView() {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [showCreateModal, showRenameModal, deleteTarget, isEditorFullscreen, openCreateModal]);
+  }, [showCreateModal, showRenameModal, deleteTarget, openCreateModal]);
 
   // Export state
   const [isExporting, setIsExporting] = useState(false);
@@ -513,11 +512,10 @@ export function MarkdownView() {
       ref={(panel) => { if (panel) panel.inert = isChangingPath; }}
     >
       {/* File Tree Sidebar */}
-      {!isEditorFullscreen && (
-        <aside
-          className="flex flex-col transition-all duration-300"
-          style={{ width: '192px' }}
-        >
+      <aside
+        className="flex flex-col shrink-0 min-h-0"
+        style={{ width: '192px' }}
+      >
           {/* Search and toolbar：固定 48px，与右侧笔记标题栏同高，底线对齐成一条通栏线 */}
             <div
               className="flex items-center gap-1 px-2 h-12"
@@ -700,15 +698,14 @@ export function MarkdownView() {
           )}
         </div>
       </aside>
-      )}
 
       {/* Editor Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {selectedNote && noteContent ? (
           <>
             {/* Title Bar：固定 48px 与左侧搜索行同高，底线与之连成通栏分割线 */}
             <div
-              className="px-6 h-12 flex items-center justify-between"
+              className="px-6 h-12 shrink-0 flex items-center justify-between"
               style={{ borderBottom: `1px solid ${THEME.BORDER_DEFAULT}` }}
             >
               <div className="flex-1 flex items-center gap-1.5 min-w-0">
@@ -870,10 +867,14 @@ export function MarkdownView() {
                   </Tooltip>
 
                   {/* Fullscreen Button */}
-                  <Tooltip content={isEditorFullscreen ? '退出全屏' : '全屏编辑'} placement="bottom">
+                  <Tooltip content={isFullscreen ? '退出全屏 (Esc)' : '全屏'} placement="bottom">
                     <button
-                      onClick={() => setIsEditorFullscreen(!isEditorFullscreen)}
-                      className="w-7 h-7 rounded-md flex items-center justify-center transition-all duration-200 cursor-pointer"
+                      type="button"
+                      onClick={toggleFullscreen}
+                      disabled={isChangingFullscreen}
+                      aria-label={isFullscreen ? '退出全屏' : '进入全屏'}
+                      aria-pressed={isFullscreen}
+                      className="w-7 h-7 rounded-md flex items-center justify-center transition-all duration-200 cursor-pointer disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-app-brand"
                       style={{ color: THEME.TEXT_DISABLED }}
                       onMouseEnter={(e) => {
                         e.currentTarget.style.color = THEME.TEXT_PRIMARY;
@@ -884,7 +885,7 @@ export function MarkdownView() {
                         e.currentTarget.style.backgroundColor = 'transparent';
                       }}
                     >
-                      {isEditorFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+                      {isFullscreen ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
                     </button>
                   </Tooltip>
                 </div>

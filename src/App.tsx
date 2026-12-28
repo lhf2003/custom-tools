@@ -191,6 +191,11 @@ function App() {
       // 浮层（弹窗/右键菜单/放大预览等）消费过的 Escape 不再落到壳：
       // 约定消费方 e.preventDefault() 标记，壳见 defaultPrevented 直接放行
       if (e.defaultPrevented) return;
+      // Give the active view a chance to consume Escape after its overlays.
+      if (!window.dispatchEvent(new Event('app:escape', { cancelable: true }))) {
+        e.preventDefault();
+        return;
+      }
       if (activeView !== 'launcher') {
         setActiveView('launcher');
       } else {
