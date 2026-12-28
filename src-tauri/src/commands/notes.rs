@@ -87,7 +87,7 @@ pub fn save_note(app_handle: tauri::AppHandle, request: SaveNoteRequest) -> Resu
     let manager = state.0.lock().map_err(|e| e.to_string())?;
 
     manager
-        .write_note(&request.path, &request.content)
+        .update_note(&request.path, &request.content)
         .map_err(|e| e.to_string())
 }
 

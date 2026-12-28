@@ -6,6 +6,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { revealItemInDir } from '@tauri-apps/plugin-opener';
 import { useToastStore } from '@/stores/toastStore';
 import type { NoteItemData, CreateNoteRequest } from './types';
+import { changeNotePath, editNote, useNoteDocument } from './hooks/noteDocument';
 import { useNotes } from './hooks/useNotes';
 import { Modal, EmptyState, SortableNoteTree, ErrorBoundary, CodeMirrorEditor, ContextMenu, MenuIcons, DeleteConfirmDialog } from './components';
 import { exportNoteAsImage } from './utils/export';
@@ -34,14 +35,14 @@ export function MarkdownView() {
     setSelectedNote,
     noteContent,
     editorContent,
-    setEditorContent,
+    revision,
+    isChangingPath,
     isLoading,
     isSaving,
     error,
     saveError,
     retrySave,
     contentError,
-    loadNoteContent,
     expandedFolders,
     setExpandedFolders,
     loadNoteTree,
@@ -113,22 +114,18 @@ export function MarkdownView() {
     try {
       // 确保文件名以 .md 结尾
       let finalName = renameValue.trim();
-      if (!finalName.endsWith('.md')) {
+      if (!renameItem.is_folder && !finalName.endsWith('.md')) {
         finalName += '.md';
       }
 
-      const newPath = await invoke<string>('rename_note', {
+      await changeNotePath(renameItem.path, () => invoke<string>('rename_note', {
         request: { old_path: renameItem.path, new_name: finalName },
-      });
+      }));
 
       setShowRenameModal(false);
       setRenameItem(null);
       setRenameValue('');
       loadNoteTree();
-
-      if (selectedNote === renameItem.path) {
-        setSelectedNote(newPath);
-      }
     } catch (err) {
       console.error('Failed to rename:', err);
       setOperationError(`重命名失败：${err instanceof Error ? err.message : '未知错误'}`);
@@ -146,32 +143,26 @@ export function MarkdownView() {
     setDeleteTarget(null);
 
     try {
-      await invoke('delete_note', { path: target.path });
-
-      // Clear selection if the open note was deleted directly or inside a deleted folder
-      if (
-        selectedNote === target.path ||
-        (target.is_folder && selectedNote?.startsWith(`${target.path}/`))
-      ) {
-        setSelectedNote(null);
-      }
-
+      await changeNotePath(target.path, async () => {
+        await invoke('delete_note', { path: target.path });
+        return null;
+      });
       loadNoteTree();
     } catch (err) {
       console.error('Failed to delete:', err);
       setOperationError(`删除失败：${err instanceof Error ? err.message : '未知错误'}`);
     }
-  }, [deleteTarget, selectedNote, setSelectedNote, loadNoteTree]);
+  }, [deleteTarget, loadNoteTree]);
 
   const handleMove = async (sourcePath: string, targetFolder: string) => {
     setOperationError(null);
     try {
-      await invoke('move_note', {
+      await changeNotePath(sourcePath, () => invoke<string>('move_note', {
         request: {
           source_path: sourcePath,
           target_folder: targetFolder,
         },
-      });
+      }));
       loadNoteTree();
     } catch (err: unknown) {
       console.error('Failed to move note:', err);
@@ -255,8 +246,9 @@ export function MarkdownView() {
   const [exportError, setExportError] = useState<string | null>(null);
 
   // AI 排版 state：进行中标记 + 排版前的原文（用于「恢复原文」）
-  const [isAiFormatting, setIsAiFormatting] = useState(false);
-  const [lastAiOriginal, setLastAiOriginal] = useState<string | null>(null);
+  const [formattingRevision, setFormattingRevision] = useState<number | null>(null);
+  const isAiFormatting = formattingRevision === revision;
+  const [lastAiOriginal, setLastAiOriginal] = useState<{ revision: number; text: string } | null>(null);
 
   // Empty area context menu state
   const [emptyAreaMenu, setEmptyAreaMenu] = useState<{
@@ -338,22 +330,21 @@ export function MarkdownView() {
     setIsEditingTitle(false);
 
     // Only rename if title actually changed
-    if (finalName === noteContent.name) return;
+    if (finalName === noteContent.name || finalName === noteContent.name + '.md') return;
 
     setOperationError(null);
     try {
-      const newPath = await invoke<string>('rename_note', {
+      await changeNotePath(selectedNote, () => invoke<string>('rename_note', {
         request: { old_path: selectedNote, new_name: finalName },
-      });
+      }));
       loadNoteTree();
-      setSelectedNote(newPath);
     } catch (err) {
       console.error('Failed to rename:', err);
       setOperationError(`重命名失败：${err instanceof Error ? err.message : '未知错误'}`);
       // Reset to original name on error
       setEditingTitle(noteContent.name.replace(/\.md$/, ''));
     }
-  }, [isEditingTitle, selectedNote, noteContent, editingTitle, cancelTitleEdit, loadNoteTree, setSelectedNote]);
+  }, [isEditingTitle, selectedNote, noteContent, editingTitle, cancelTitleEdit, loadNoteTree]);
 
   // Sync editing title when note changes
   const noteName = noteContent?.name;
@@ -452,43 +443,46 @@ export function MarkdownView() {
     if (!editorContent.trim() || isAiFormatting) return;
 
     const original = editorContent;
-    setIsAiFormatting(true);
+    setFormattingRevision(revision);
     try {
       const formatted = await invoke<string>('format_note_content', { content: original });
+      if (useNoteDocument.getState().selectedNote !== selectedNote) return;
       if (!formatted.trim()) {
         throw new Error('AI 排版返回内容为空');
       }
-      setEditorContent(formatted);
-      setLastAiOriginal(original);
+      if (!editNote(selectedNote, formatted, revision)) {
+        useToastStore.getState().addToast({ type: 'info', title: '正文已变化，未应用此次排版' });
+        return;
+      }
+      setLastAiOriginal({ revision: useNoteDocument.getState().revision, text: original });
       useToastStore.getState().addToast({ type: 'success', title: 'AI 排版完成' });
     } catch (err) {
+      if (useNoteDocument.getState().revision !== revision) return;
       console.error('AI 排版失败:', err);
       useToastStore
         .getState()
         .addToast({ type: 'error', title: 'AI 排版失败', message: err instanceof Error ? err.message : String(err) });
     } finally {
-      setIsAiFormatting(false);
+      setFormattingRevision(current => current === revision ? null : current);
     }
-  }, [editorContent, isAiFormatting, setEditorContent]);
+  }, [editorContent, isAiFormatting, revision, selectedNote]);
 
   // 恢复排版前的原文（10 秒后提示条自动消失）
-  const [showAiRestore, setShowAiRestore] = useState(false);
   useEffect(() => {
-    if (!lastAiOriginal) {
-      setShowAiRestore(false);
+    if (!lastAiOriginal) return;
+    if (lastAiOriginal.revision !== revision) {
+      setLastAiOriginal(null);
       return;
     }
-    setShowAiRestore(true);
-    const timer = setTimeout(() => setShowAiRestore(false), 10000);
+    const timer = setTimeout(() => setLastAiOriginal(null), 10000);
     return () => clearTimeout(timer);
-  }, [lastAiOriginal]);
+  }, [lastAiOriginal, revision]);
 
   const handleAiRestore = useCallback(() => {
-    if (lastAiOriginal === null) return;
-    setEditorContent(lastAiOriginal);
+    if (!lastAiOriginal || !editNote(selectedNote, lastAiOriginal.text, lastAiOriginal.revision)) return;
     setLastAiOriginal(null);
     useToastStore.getState().addToast({ type: 'info', title: '已恢复原文' });
-  }, [lastAiOriginal, setEditorContent]);
+  }, [lastAiOriginal, selectedNote]);
 
   // Close empty area context menu
   const closeEmptyAreaMenu = useCallback(() => {
@@ -515,7 +509,9 @@ export function MarkdownView() {
   );
 
   return (
-    <div className="w-full h-full flex panel-glass">
+    <div className="w-full h-full flex panel-glass min-h-0"
+      ref={(panel) => { if (panel) panel.inert = isChangingPath; }}
+    >
       {/* File Tree Sidebar */}
       {!isEditorFullscreen && (
         <aside
@@ -896,7 +892,7 @@ export function MarkdownView() {
             </div>
 
             {/* AI 排版完成提示条：可恢复原文（10 秒自动消失） */}
-            {showAiRestore && lastAiOriginal !== null && (
+            {lastAiOriginal?.revision === revision && (
               <div
                 className="flex items-center justify-between px-6 py-1.5 text-xs"
                 style={{
@@ -917,7 +913,7 @@ export function MarkdownView() {
                     恢复原文
                   </button>
                   <button
-                    onClick={() => setShowAiRestore(false)}
+                    onClick={() => setLastAiOriginal(null)}
                     aria-label="关闭提示"
                     className="p-0.5 rounded transition-colors hover:bg-white/10 cursor-pointer"
                     style={{ color: THEME.SELECTED }}
@@ -929,10 +925,11 @@ export function MarkdownView() {
             )}
 
             {/* WYSIWYG Markdown Editor */}
-            <div className="flex-1 overflow-hidden markdown-editor-container">
+            <div className="flex-1 min-h-0 overflow-hidden markdown-editor-container">
               <CodeMirrorEditor
+                key={selectedNote}
                 value={editorContent}
-                onChange={setEditorContent}
+                onChange={(text) => editNote(selectedNote, text)}
                 placeholder="开始写作..."
               />
             </div>
@@ -943,7 +940,7 @@ export function MarkdownView() {
               加载笔记失败：{contentError}
             </p>
             <button
-              onClick={() => loadNoteContent(selectedNote)}
+              onClick={() => setSelectedNote(selectedNote)}
               className="text-sm px-4 py-2 rounded-lg transition-colors cursor-pointer hover:bg-white/10"
               style={{ color: THEME.INFO }}
             >

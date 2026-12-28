@@ -184,7 +184,36 @@ impl NotesManager {
         })
     }
 
-    /// Write note content
+    /// Editor saves cannot create a file. The command holds the same manager
+    /// lock as move/rename/delete until the replacement has finished.
+    pub fn update_note(&self, relative_path: &str, content: &str) -> anyhow::Result<()> {
+        use std::fs::{self, OpenOptions};
+        use std::io::Write;
+
+        let path = self.root_path.join(relative_path);
+        let metadata = fs::symlink_metadata(&path)?;
+        anyhow::ensure!(metadata.is_file(), "Not a note file: {}", relative_path);
+        anyhow::ensure!(!metadata.permissions().readonly(), "Note is read-only");
+
+        // A short write or full disk must not truncate the previous version.
+        let temp = path.with_file_name(format!(".note-{:016x}.tmp", rand::random::<u64>()));
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        let result = (|| {
+            file.write_all(content.as_bytes())?;
+            file.sync_all()?;
+            drop(file);
+            fs::rename(&temp, &path)
+        })();
+        if result.is_err() {
+            let _ = fs::remove_file(&temp);
+        }
+        result.map_err(Into::into)
+    }
+
+    /// Companion reports and tools may create a note and its parents.
     pub fn write_note(&self, relative_path: &str, content: &str) -> anyhow::Result<()> {
         let full_path = self.root_path.join(relative_path);
 
@@ -359,4 +388,69 @@ pub fn get_default_notes_dir() -> anyhow::Result<PathBuf> {
     let data_dir =
         dirs::data_dir().ok_or_else(|| anyhow::anyhow!("Failed to get data directory"))?;
     Ok(data_dir.join(crate::APP_DIR_NAME).join("notes"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    fn with_notes(test: impl FnOnce(&NotesManager, &Path)) {
+        let root =
+            std::env::temp_dir().join(format!("flowhub-notes-{:016x}", rand::random::<u64>()));
+        fs::create_dir(&root).unwrap();
+        let manager = NotesManager::new(root.clone());
+        manager.create_folder("dir").unwrap();
+        manager.create_note("dir/A.md").unwrap();
+        test(&manager, &root);
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn late_editor_save_cannot_recreate_deleted_file_or_parent() {
+        with_notes(|notes, root| {
+            notes.delete("dir/A.md").unwrap();
+            assert!(notes.update_note("dir/A.md", "stale").is_err());
+            assert!(!root.join("dir/A.md").exists());
+            notes.delete("dir").unwrap();
+            assert!(notes.update_note("dir/A.md", "stale").is_err());
+            assert!(!root.join("dir").exists());
+        });
+    }
+
+    #[test]
+    fn move_and_rename_preserve_only_the_latest_saved_text() {
+        with_notes(|notes, root| {
+            notes.update_note("dir/A.md", "第一版\n").unwrap();
+            notes.update_note("dir/A.md", "新").unwrap();
+            let moved = notes.move_item("dir/A.md", "").unwrap();
+            assert!(notes.update_note("dir/A.md", "stale").is_err());
+            assert_eq!(fs::read_dir(root.join("dir")).unwrap().count(), 0);
+            let renamed = notes.rename(&moved, "B.md").unwrap();
+            assert!(notes.update_note(&moved, "stale").is_err());
+            assert!(!root.join(moved).exists());
+            assert_eq!(notes.read_note(&renamed).unwrap().content, "新");
+        });
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn failed_replacement_preserves_original_and_cleans_up_temp_file() {
+        use std::os::windows::fs::OpenOptionsExt;
+        with_notes(|notes, root| {
+            let path = root.join("dir/A.md");
+            let original = fs::read(&path).unwrap();
+            let lock = fs::OpenOptions::new()
+                .read(true)
+                .share_mode(1) // FILE_SHARE_READ, deny replacement
+                .open(&path)
+                .unwrap();
+            assert!(notes.update_note("dir/A.md", "blocked").is_err());
+            drop(lock);
+            assert_eq!(fs::read(&path).unwrap(), original);
+            assert_eq!(fs::read_dir(root.join("dir")).unwrap().count(), 1);
+            notes.update_note("dir/A.md", "retry").unwrap();
+            assert_eq!(fs::read_to_string(path).unwrap(), "retry");
+        });
+    }
 }
