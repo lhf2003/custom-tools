@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>YouTube 字幕复习</title>
+  <style>
+    :root { color-scheme: dark; }
+    body { max-width: 760px; margin: 32px auto; padding: 0 20px; background: #1e1e21; color: #f4f4f5; font: 14px/1.6 "Segoe UI", "Microsoft YaHei", sans-serif; }
+    h1 { font-size: 18px; } p { color: #d4d4d8; }
+    button { background: #2e2e33; color: #f4f4f5; border: 1px solid #818cf8; border-radius: 6px; padding: 6px 12px; font: inherit; cursor: pointer; }
+    button:disabled { opacity: .6; cursor: default; }
+    a { color: #c7d2fe; }
+    :focus-visible { outline: 2px solid #818cf8; outline-offset: 3px; }
+    ol { padding: 0; list-style: none; }
+    li { display: grid; grid-template-columns: 5em minmax(0, 1fr); gap: 8px; border-top: 1px solid #38383e; padding: 8px 0; }
+    .cue { white-space: pre-wrap; overflow-wrap: anywhere; }
+  </style>
+</head>
+<body>
+  <h1>YouTube 字幕复习</h1>
+  <p>在原视频展开简介，点击「显示转录稿」，确认当前选的是英文或英文（自动生成），再回来读取。不会播放、暂停或拖动原视频。</p>
+  <label><input id="englishTrack" type="checkbox">我已在原视频选好英文转录稿</label>
+  <button id="read" type="button" disabled>读取原视频的转录稿</button>
+  <p id="status" role="status"></p>
+  <ol id="cues" aria-label="带时间戳的字幕"></ol>
+  <script src="podcast-transcript.js"></script>
+</body>
+</html>

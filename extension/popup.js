@@ -208,3 +208,27 @@ if (btnOpen) {
 }
 
 refresh();
+
+// Open a separate extension tab, bound to the video visible when the user asked.
+const btnPodcast = document.getElementById('btnPodcastTranscript');
+(async () => {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const url = new URL(tab.url);
+    const videoId = url.searchParams.get('v');
+    if (url.origin !== 'https://www.youtube.com' || url.pathname !== '/watch'
+      || !Number.isInteger(tab.id) || !/^[\w-]{11}$/.test(videoId || '')) return;
+    btnPodcast.hidden = false;
+    btnPodcast.onclick = async () => {
+      try {
+        const view = new URL(chrome.runtime.getURL('podcast-transcript.html'));
+        view.searchParams.set('tab', tab.id);
+        view.searchParams.set('v', videoId);
+        await chrome.tabs.create({ url: view.href });
+        window.close();
+      } catch {
+        btnPodcast.textContent = '未能打开字幕复习，请重试';
+      }
+    };
+  } catch { /* non-YouTube or restricted tab */ }
+})();

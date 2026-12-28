@@ -21,6 +21,11 @@
       "run_at": "document_idle"
     },
     {
+      "matches": ["https://www.youtube.com/watch*"],
+      "js": ["youtube-transcript.js"],
+      "run_at": "document_idle"
+    },
+    {
       "matches": ["*://*.bilibili.com/video/*"],
       "js": ["playinfo-probe.js"],
       "run_at": "document_idle",
