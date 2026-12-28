@@ -401,6 +401,60 @@
   box-sizing: border-box;
 }
 
+.cm-table-preview {
+  max-width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--cm-border-emphasis);
+  border-radius: 6px;
+  white-space: normal;
+  color: var(--cm-text-secondary);
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.cm-table-preview:focus-visible {
+  outline: 2px solid var(--cm-accent-blue);
+  outline-offset: -2px;
+}
+
+.cm-table-preview table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+.cm-table-preview :is(th, td) {
+  min-width: 6em;
+  padding: 7px 10px;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+  cursor: text;
+}
+
+.cm-table-preview th {
+  font-weight: 600;
+  color: var(--cm-text-primary);
+  background: var(--cm-bg-active);
+}
+
+.cm-table-preview :is(th, td) + :is(th, td) {
+  border-left: 1px solid var(--cm-border-default);
+}
+
+.cm-table-preview td {
+  border-top: 1px solid var(--cm-border-default);
+}
+
+.cm-table-preview tbody tr:hover {
+  background: var(--cm-bg-hover);
+}
+
+.cm-table-preview code {
+  overflow-wrap: anywhere;
+  word-break: normal;
+}
+
+.cm-table-preview code,
 .cm-inlinecode-chip {
   background: var(--cm-scrim-code);
   border-radius: 5px;

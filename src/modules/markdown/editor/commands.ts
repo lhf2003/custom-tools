@@ -175,15 +175,21 @@ export const insertLink: StateCommand = ({ state, dispatch }) => {
   return true;
 };
 
-const TABLE_SNIPPET = '\n| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |\n';
+const TABLE_SNIPPET = '| 列1 | 列2 | 列3 |\n| --- | --- | --- |\n|  |  |  |';
 
 /** 表格：在光标处插入 3x2 骨架，光标落到第一个表头单元格 */
 export const insertTable: StateCommand = ({ state, dispatch }) => {
   const range = state.selection.main;
+  // Keep neighboring paragraphs out of the table, especially when inserting
+  // mid-line: GFM accepts a plain line as a single-cell body row.
+  const before = state.sliceDoc(Math.max(0, range.from - 2), range.from);
+  const after = state.sliceDoc(range.to, Math.min(state.doc.length, range.to + 2));
+  const prefix = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+  const suffix = after.startsWith('\n\n') ? '' : !after || after.startsWith('\n') ? '\n' : '\n\n';
   dispatch(
     state.update({
-      changes: { from: range.from, to: range.to, insert: TABLE_SNIPPET },
-      selection: EditorSelection.cursor(range.from + 3),
+      changes: { from: range.from, to: range.to, insert: prefix + TABLE_SNIPPET + suffix },
+      selection: EditorSelection.cursor(range.from + prefix.length + 2),
       scrollIntoView: true,
       userEvent: 'input',
     }),

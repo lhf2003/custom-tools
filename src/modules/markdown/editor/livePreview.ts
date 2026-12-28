@@ -1,8 +1,9 @@
 import type { EditorState, Extension, Range } from '@codemirror/state';
-import { StateField } from '@codemirror/state';
+import { StateEffect, StateField } from '@codemirror/state';
 import { Decoration, EditorView, WidgetType } from '@codemirror/view';
 import type { DecorationSet } from '@codemirror/view';
 import { syntaxTree } from '@codemirror/language';
+import { TablePreview } from './tablePreview';
 
 /**
  * 即时渲染装饰插件（v1 克制范围）：
@@ -14,7 +15,7 @@ import { syntaxTree } from '@codemirror/language';
  * - 加粗/斜体/删除线：光标不在强调区间时隐藏首尾标记（** * ~~），
  *   字形样式由 HighlightStyle 承担
  * - 无序列表：光标不在该列表项时行首 - 替换为圆点（有序列表数字保留淡显）
- * 链接/表格/图片保持源码态（明确的范围裁剪）。
+ * - 表格：阅读时按 GFM 展示，移入光标或选中文字时恢复 Markdown。
  */
 
 class TaskCheckboxWidget extends WidgetType {
@@ -93,7 +94,7 @@ class ListBulletWidget extends WidgetType {
   }
 }
 
-function buildLiveDecorations(state: EditorState): DecorationSet {
+function buildLiveDecorations(state: EditorState, focused: boolean): DecorationSet {
   const ranges: Range<Decoration>[] = [];
   const doc = state.doc;
   const selectionIntersects = (from: number, to: number): boolean =>
@@ -102,6 +103,25 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
   syntaxTree(state).iterate({
     enter(node) {
       switch (node.name) {
+        case 'Table': {
+          // Include indentation and the first quote marker. Subsequent rows
+          // already contain their markers, so GFM offsets stay in sync.
+          const start = doc.lineAt(node.from).from;
+          const from = /^[> \t]*$/.test(state.sliceDoc(start, node.from)) ? start : node.from;
+          // An unopened document has an implicit cursor at 0. This must not
+          // hide the preview when the very first block is a table.
+          const editing = state.selection.ranges.some(r =>
+            (focused || !r.empty) && r.from <= node.to && r.to >= from,
+          );
+          if (!editing) {
+            ranges.push(Decoration.replace({
+              widget: new TablePreview(from, state.sliceDoc(from, node.to)),
+              block: true,
+            }).range(from, node.to));
+          }
+          // Do not decorate individual Markdown tokens inside the table.
+          return false;
+        }
         case 'TaskMarker': {
           if (selectionIntersects(node.from, node.to)) return false;
           const checked = /[xX]/.test(state.sliceDoc(node.from, node.to));
@@ -193,19 +213,28 @@ function buildLiveDecorations(state: EditorState): DecorationSet {
 /**
  * 即时渲染装饰 StateField（块级装饰禁止走 ViewPlugin，同 codeBlockPlugin）。
  */
-const livePreviewField = StateField.define<DecorationSet>({
-  create: (state) => buildLiveDecorations(state),
+const focusChanged = StateEffect.define<boolean>();
+const livePreviewField = StateField.define<{ focused: boolean; decorations: DecorationSet }>({
+  create: (state) => ({ focused: false, decorations: buildLiveDecorations(state, false) }),
   update: (value, tr) => {
+    let focused = value.focused;
+    for (const effect of tr.effects) {
+      if (effect.is(focusChanged)) focused = effect.value;
+    }
     if (
+      focused !== value.focused ||
       tr.docChanged ||
       tr.selection ||
       syntaxTree(tr.state) !== syntaxTree(tr.startState)
     ) {
-      return buildLiveDecorations(tr.state);
+      return { focused, decorations: buildLiveDecorations(tr.state, focused) };
     }
     return value;
   },
-  provide: (field) => EditorView.decorations.from(field),
+  provide: (field) => EditorView.decorations.from(field, value => value.decorations),
 });
 
-export const livePreviewPlugin: Extension = livePreviewField;
+export const livePreviewPlugin: Extension = [
+  EditorView.focusChangeEffect.of((_, focused) => focusChanged.of(focused)),
+  livePreviewField,
+];
