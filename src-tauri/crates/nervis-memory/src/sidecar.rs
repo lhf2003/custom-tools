@@ -10,7 +10,7 @@ use serde_json::{json, Value};
 use std::io::{BufReader, Read, Write};
 use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::{Duration, Instant};
 
 /// GUI 父进程拉起 console 子系统的 python.exe 会被 Windows 新配可见控制台（弹 cmd 黑窗），必须压制
@@ -37,6 +37,7 @@ pub struct SidecarEmbedder {
     server: PathBuf,
     model_dir: PathBuf,
     state: Arc<Mutex<SidecarState>>,
+    idle_wake: Arc<Condvar>,
 }
 
 /// embed_video_url 分块响应
@@ -57,6 +58,7 @@ struct SidecarState {
     /// 主实例被 TCP 跨线程/进程共享，kill 会砍断进行中的代理任务（21:17 误杀事故），
     /// 其显存回收交给 python 侧全通道空闲自治退出
     is_proxy: bool,
+    watchdog_active: bool,
 }
 
 impl SidecarEmbedder {
@@ -65,6 +67,7 @@ impl SidecarEmbedder {
             python,
             server,
             model_dir,
+            idle_wake: Arc::new(Condvar::new()),
             state: Arc::new(Mutex::new(SidecarState {
                 child: None,
                 stdin: None,
@@ -72,6 +75,7 @@ impl SidecarEmbedder {
                 req_id: 0,
                 last_used: Instant::now(),
                 is_proxy: false,
+                watchdog_active: false,
             })),
         }
     }
@@ -84,10 +88,7 @@ impl SidecarEmbedder {
         let server = std::env::var("NERVIS_WEMM_SERVER")
             .map(PathBuf::from)
             .unwrap_or_else(|_| resolve_sidecar_dir().join("server.py"));
-        let server_dir = server
-            .parent()
-            .context("server.py 无父目录")?
-            .to_path_buf();
+        let server_dir = server.parent().context("server.py 无父目录")?.to_path_buf();
 
         let python = std::env::var("NERVIS_WEMM_PYTHON")
             .map(PathBuf::from)
@@ -166,12 +167,11 @@ impl SidecarEmbedder {
 
         // 握手：loading* -> ready | error
         loop {
-            let frame = read_frame(state.stdout.as_mut().unwrap())
-                .context("sidecar 握手阶段连接中断")?;
+            let frame =
+                read_frame(state.stdout.as_mut().unwrap()).context("sidecar 握手阶段连接中断")?;
             match frame.get("type").and_then(Value::as_str) {
                 Some("ready") => {
-                    state.is_proxy =
-                        frame.get("device").and_then(Value::as_str) == Some("proxy");
+                    state.is_proxy = frame.get("device").and_then(Value::as_str) == Some("proxy");
                     break;
                 }
                 Some("loading") => continue,
@@ -181,8 +181,10 @@ impl SidecarEmbedder {
                         .and_then(Value::as_str)
                         .unwrap_or("unknown");
                     let detail = frame.get("detail").and_then(Value::as_str).unwrap_or("");
-                    let _ = state.child.as_mut().map(|c| c.kill());
-                    state.child = None;
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    state.stdin = None;
+                    state.stdout = None;
                     anyhow::bail!(match err {
                         "gpu_required" => format!(
                             "本地记忆检索需要 NVIDIA GPU（≥6GB 显存），当前机器不可用: {detail}"
@@ -220,14 +222,14 @@ impl SidecarEmbedder {
                 state.child = None;
                 state.stdin = None;
                 state.stdout = None;
+                self.idle_wake.notify_one();
                 return Err(e).context("sidecar 通信失败");
             }
         };
 
         state.last_used = Instant::now();
-        let deadline = state.last_used;
-        drop(state); // 必须先放锁：watchdog 线程 30min 后才取锁，但 arm 本身不能再碰锁
-        self.arm_watchdog(deadline);
+        self.arm_watchdog(&mut state, IDLE_TIMEOUT);
+        drop(state);
 
         if resp.get("ok").and_then(Value::as_bool) == Some(true) {
             Ok(resp.get("result").cloned().unwrap_or(Value::Null))
@@ -241,24 +243,33 @@ impl SidecarEmbedder {
         }
     }
 
-    /// 空闲 watchdog：每次调用后重置；超时无调用则回收子进程（释放 5.1GB 显存）
-    /// ⚠️ deadline 由调用方在放锁前算好传入——call() 持锁期间本函数绝不能再 lock（std Mutex 不可重入, 曾致首次调用即自死锁）
-    /// ⚠️ 只回收代理 child：主实例被 TCP 代理跨线程/进程共享（CASE-009），kill 会拦腰砍断
-    ///    进行中的后台任务（2026-08-31 21:17 误杀事故：视频索引第 4 块 TCP 断连全殁）；
-    ///    主实例的显存回收由 python 侧全通道空闲自治退出承担
-    fn arm_watchdog(&self, deadline: Instant) {
-        let state = Arc::clone(&self.state);
+    /// 主实例由 Python 根据全部通道的活动自行退出。每个私有代理只有一个
+    /// 回收线程，后续请求只更新 last_used，旧截止时间到达时重新计算剩余时间。
+    fn arm_watchdog(&self, state: &mut SidecarState, timeout: Duration) {
+        if !state.is_proxy || state.watchdog_active {
+            return;
+        }
+        state.watchdog_active = true;
+        let shared = self.state.clone();
+        let wake = self.idle_wake.clone();
         std::thread::spawn(move || {
-            std::thread::sleep(IDLE_TIMEOUT);
-            let mut state = state.lock().expect("poisoned");
-            if state.last_used <= deadline && state.is_proxy {
-                if let Some(mut child) = state.child.take() {
-                    let _ = child.kill();
-                    let _ = child.wait();
+            let mut state = shared.lock().expect("sidecar state poisoned");
+            while state.is_proxy && state.child.is_some() {
+                let remaining = timeout.saturating_sub(state.last_used.elapsed());
+                if remaining.is_zero() {
+                    if let Some(mut child) = state.child.take() {
+                        let _ = child.kill();
+                        let _ = child.wait();
+                    }
+                    state.stdin = None;
+                    state.stdout = None;
+                    break;
                 }
-                state.stdin = None;
-                state.stdout = None;
+                (state, _) = wake
+                    .wait_timeout(state, remaining)
+                    .expect("sidecar state poisoned");
             }
+            state.watchdog_active = false;
         });
     }
 
@@ -272,7 +283,8 @@ impl SidecarEmbedder {
         }
     }
 
-    pub fn embed_image(&mut self, image_base64: &str, mime: &str) -> Result<Vec<f32>> {        let result = self.call(json!({
+    pub fn embed_image(&mut self, image_base64: &str, mime: &str) -> Result<Vec<f32>> {
+        let result = self.call(json!({
             "type": "embed_image",
             "image_base64": image_base64,
             "mime": mime,
@@ -313,7 +325,10 @@ impl SidecarEmbedder {
             .context("响应缺 segments")?
             .iter()
             .map(|s| {
-                let start = s.get("start").and_then(Value::as_i64).context("段缺 start")?;
+                let start = s
+                    .get("start")
+                    .and_then(Value::as_i64)
+                    .context("段缺 start")?;
                 let vector = parse_vector(s)?;
                 Ok((start, vector))
             })
@@ -372,14 +387,16 @@ impl Drop for SidecarEmbedder {
     fn drop(&mut self) {
         let mut state = self.state.lock().expect("poisoned");
         if state.child.is_some() {
-            let _ = state.req_id.wrapping_add(1);
             if let Some(stdin) = state.stdin.as_mut() {
                 let _ = write_frame(stdin, &json!({"type": "shutdown"}));
             }
+            // 先关闭写端，读帧失败或握手未完成的代理也能通过 EOF 退出。
+            state.stdin = None;
             if let Some(mut child) = state.child.take() {
                 let _ = child.wait();
             }
         }
+        self.idle_wake.notify_one();
     }
 }
 
@@ -390,11 +407,7 @@ fn parse_vector(value: &Value) -> Result<Vec<f32>> {
         .or_else(|| value.as_array())
         .context("响应缺 vector")?;
     arr.iter()
-        .map(|v| {
-            v.as_f64()
-                .map(|x| x as f32)
-                .context("vector 元素非数值")
-        })
+        .map(|v| v.as_f64().map(|x| x as f32).context("vector 元素非数值"))
         .collect()
 }
 
@@ -416,4 +429,77 @@ fn read_frame(stdout: &mut BufReader<ChildStdout>) -> Result<Value> {
     let mut body = vec![0u8; length];
     stdout.read_exact(&mut body)?;
     Ok(serde_json::from_slice(&body)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_one_watchdog_per_proxy_and_none_for_the_shared_model() {
+        let engine = SidecarEmbedder::new("python".into(), "unused".into(), "unused".into());
+        let mut state = engine.state.lock().unwrap();
+        engine.arm_watchdog(&mut state, IDLE_TIMEOUT);
+        assert!(!state.watchdog_active);
+        state.is_proxy = true;
+        for _ in 0..1000 {
+            state.last_used = Instant::now();
+            engine.arm_watchdog(&mut state, IDLE_TIMEOUT);
+        }
+        // 持锁时已启动的线程尚不能退出。仅多出一个工作线程持有的引用。
+        assert!(state.watchdog_active);
+        assert_eq!(Arc::strong_count(&engine.state), 2);
+    }
+
+    #[test]
+    fn idle_proxy_is_reaped_and_later_queries_can_start_a_new_one() {
+        let mut engine = SidecarEmbedder::new("python".into(), "unused".into(), "unused".into());
+        // 本地协议替身，仅执行 ping，不访问 GPU、模型或外部网络。
+        let script =
+            std::env::temp_dir().join(format!("flowhub-proxy-test-{}.py", std::process::id()));
+        std::fs::write(
+            &script,
+            r#"import json,sys,struct
+def send(obj):
+    data=json.dumps(obj).encode()
+    sys.stdout.buffer.write(struct.pack('<I',len(data))+data)
+    sys.stdout.buffer.flush()
+send({'type':'ready','device':'proxy'})
+while True:
+    header=sys.stdin.buffer.read(4)
+    if not header: break
+    msg=json.loads(sys.stdin.buffer.read(struct.unpack('<I',header)[0]))
+    if msg['type']=='shutdown': break
+    send({'ok':True,'req_id':msg['req_id'],'result':{'pong':True}})
+"#,
+        )
+        .unwrap();
+        engine.server = script.clone();
+        engine.ping().unwrap();
+        let id = engine.state.lock().unwrap().child.as_ref().unwrap().id();
+        for _ in 0..20 {
+            engine.ping().unwrap();
+        }
+        {
+            let mut state = engine.state.lock().unwrap();
+            assert_eq!(state.child.as_ref().unwrap().id(), id);
+            state.last_used = Instant::now() - IDLE_TIMEOUT;
+            engine.idle_wake.notify_one();
+        }
+        let until = Instant::now() + Duration::from_secs(3);
+        while engine.state.lock().unwrap().watchdog_active {
+            assert!(Instant::now() < until, "idle worker did not exit");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(engine.state.lock().unwrap().child.is_none());
+        engine.ping().unwrap();
+        let weak = Arc::downgrade(&engine.state);
+        drop(engine);
+        std::fs::remove_file(script).unwrap();
+        let until = Instant::now() + Duration::from_secs(3);
+        while weak.upgrade().is_some() {
+            assert!(Instant::now() < until, "watchdog outlived its owner");
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
