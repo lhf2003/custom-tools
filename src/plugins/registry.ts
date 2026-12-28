@@ -128,18 +128,10 @@ export function getPluginByShortcutModule(moduleId: string): ViewPlugin | undefi
   return plugin && isBuiltInPluginEnabled(plugin.id) ? plugin : undefined;
 }
 
-/**
- * 启动空闲时预热插件 chunk（本地并行拉取，不阻塞主线程；禁用的内置插件跳过）。
- * 预热后首次进入插件的 import() 立即 resolve，加载态消失。
- * 失败静默：预加载失败不影响运行，进入时懒加载仍会触发并走 ErrorBoundary 兜底。
- */
-export function preloadPlugins(): void {
-  for (const plugin of byId.values()) {
-    if (!isBuiltInPluginEnabled(plugin.id)) continue;
-    plugin.load().catch(() => {
-      /* 静默 */
-    });
-  }
+// 失败时留给实际打开视图时的懒加载重试。
+export function preloadPlugin(id: string): void {
+  if (!isBuiltInPluginEnabled(id)) return;
+  void byId.get(id)?.load().catch(() => {});
 }
 
 /** 行首前缀命中某插件 trigger 时返回该插件与剩余参数文本；大小写敏感；禁用的内置插件不参与 */

@@ -10,7 +10,7 @@ import { useSearch } from '@/hooks/useSearch';
 import { safeInvoke, debouncedResize } from '../../utils/tauri';
 import { WINDOW_SIZE } from '../../constants/window';
 import { listLauncherEntries, isLauncherEntryId, entryIdToViewMode } from '@/plugins/launcherEntries';
-import { matchTrigger, suggestTriggers, isBuiltInPluginEnabled, type TriggerSuggestion } from '@/plugins/registry';
+import { matchTrigger, suggestTriggers, preloadPlugin, isBuiltInPluginEnabled, type TriggerSuggestion } from '@/plugins/registry';
 import { getCachedIcon, setCachedIcon } from './iconCache';
 import { countSources } from '@/modules/memory/aggregation';
 import { Tooltip } from '@/components/Tooltip';
@@ -59,7 +59,6 @@ export function LauncherView() {
   const { searchQuery, setSearchQuery, setActiveView } = useAppStore();
   const { addToast } = useToastStore();
   const launcherEntries = getLauncherEntries();
-  const { apps, searchApps, launchApp, getRecentApps, recordAppUsage, searchError } = useSearch();
   const [recentItems, setRecentItems] = useState<AppItemData[]>([]);
   const [isExpanded, setIsExpanded] = useState(false);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -87,9 +86,7 @@ export function LauncherView() {
 
   // 记忆命中探测（2026-09-02 裁决 2）：k=20 探测 + 来源聚合计数，只承载「N 个来源命中」提示，
   // 不再内嵌列表（C 分组/`s ` 模式已退役，知识页插件承接全量检索）
-  const [memoryHitCount, setMemoryHitCount] = useState<number | null>(null);
-  // 陈旧响应守卫：只认最后一次请求的返回
-  const memoryReqRef = useRef(0);
+  const [memoryResult, setMemoryResult] = useState<{ query: string; count: number } | null>(null);
 
   // 结果排列视图：grid 横向网格（默认）| list 列表（设置页可切）
   const launcherView = useSettingsStore((s) => s.launcher_view);
@@ -134,8 +131,6 @@ export function LauncherView() {
     return [...usedApps, ...toolItems, ...otherApps];
   }, [searchQuery, displayedItems, recentItems, launcherEntries]);
 
-  const allResults = useMemo(() => buildResults(apps), [buildResults, apps]);
-
   // Trigger 前缀路由：查询行首命中某插件 trigger 时进入独占态，
   // 结果区只渲染该插件一行，回车以剩余文本为载荷打开（@json xxx / 裸 @json）
   const triggerMatch = !isNoteMode && searchQuery ? matchTrigger(searchQuery.trim()) : null;
@@ -150,6 +145,11 @@ export function LauncherView() {
     [isNoteMode, isTriggerMode, searchQuery]
   );
   const isSuggestMode = triggerSuggestions.length > 0;
+  const appQuery = isNoteMode || isTriggerMode || isSuggestMode ? '' : searchQuery;
+  const { apps, flushSearch, launchApp, getRecentApps, recordAppUsage, searchError } = useSearch(appQuery);
+  const allResults = useMemo(() => buildResults(apps), [buildResults, apps]);
+  const memoryQuery = isBuiltInPluginEnabled('memory') ? appQuery.trim() : '';
+  const memoryHitCount = memoryResult?.query === memoryQuery ? memoryResult.count : null;
 
   // trigger 独占结果：单行 AppItemData（path = builtin://<id>，toolId 复用打开逻辑）
   const triggerResult: AppItemData | null = useMemo(
@@ -224,7 +224,6 @@ export function LauncherView() {
     });
   }, [navItems.length]);
 
-  const searchTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // 方向键导航时间戳：scrollIntoView 会合成 mouseover，短时间内的 hover 选中必须屏蔽
   const lastKeyboardNavRef = useRef(0);
 
@@ -255,43 +254,34 @@ export function LauncherView() {
     setSelectedIndex(index);
   }, []);
 
-  // Debounce search
+  // 只预热用户正在搜索或导航到的插件，避免启动时加载所有视图。
+  const selectedPlugin = searchQuery || selectedIndex > 0 ? navItems[selectedIndex]?.toolId : undefined;
   useEffect(() => {
-    const timer = setTimeout(() => {
-      searchTimerRef.current = null;
-      searchApps(searchQuery);
-    }, 150);
-    searchTimerRef.current = timer;
+    if (!selectedPlugin) return;
+    const timer = setTimeout(() => preloadPlugin(selectedPlugin), 120);
     return () => clearTimeout(timer);
-  }, [searchQuery, searchApps]);
+  }, [selectedPlugin]);
 
-  // 记忆命中探测（异步不阻塞主结果）：k=20 取回后前端来源聚合计数，>0 才显示命中条目；
-  // 知识索引插件禁用时探测不跑（条目无入口可去，探测即白烧 sidecar）
   useEffect(() => {
-    const stripQuery = searchQuery.trim();
-    const enabled = isBuiltInPluginEnabled('memory')
-      && !isNoteMode && !isTriggerMode && !isSuggestMode
-      && stripQuery.length >= 2;
-    if (!enabled) {
-      setMemoryHitCount(null);
-      return;
-    }
-    const reqId = ++memoryReqRef.current;
+    setMemoryResult(null);
+    if (memoryQuery.length < 2) return;
+    let disposed = false;
     const timer = setTimeout(() => {
-      safeInvoke('memory_search', { query: stripQuery, k: 20 })
+      safeInvoke('memory_search', { query: memoryQuery, k: 20 })
         .then((hits) => {
-          if (memoryReqRef.current !== reqId) return;
+          if (disposed) return;
           const count = countSources((hits as import('@/modules/memory/types').MemoryHit[]) ?? []);
-          setMemoryHitCount(count > 0 ? count : null);
+          if (count > 0) setMemoryResult({ query: memoryQuery, count });
         })
         .catch((err) => {
-          // 模型未就绪/无索引等失败不打扰主流程，条目静默缺席；console 留痕供排障
-          console.warn('memory_search failed:', err);
-          if (memoryReqRef.current === reqId) setMemoryHitCount(null);
+          if (!disposed) console.warn('memory_search failed:', err);
         });
     }, 250);
-    return () => clearTimeout(timer);
-  }, [searchQuery, isNoteMode, isTriggerMode, isSuggestMode]);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+    };
+  }, [memoryQuery]);
 
   // Set window height based on expanded state and view mode
   useEffect(() => {
@@ -303,19 +293,6 @@ export function LauncherView() {
     debouncedResize(height, WINDOW_SIZE.LAUNCHER.width);
   }, [isExpanded, isListView]);
 
-  // 唤起即折叠：与 query 重置一致的"每次唤起全新状态"语义
-  useEffect(() => {
-    const unlisten = listen('window:shown', () => {
-      setIsExpanded(false);
-    });
-
-    return () => {
-      unlisten.then((fn) => fn()).catch((err: unknown) => {
-        console.error('Failed to cleanup window:shown listener (launcher):', err);
-      });
-    };
-  }, []);
-
   useEffect(() => {
     const ownerWindow = inputRef.current?.ownerDocument.defaultView;
     if (!ownerWindow) return;
@@ -324,67 +301,39 @@ export function LauncherView() {
     return () => ownerWindow.removeEventListener('launcher:focus', focusInput);
   }, []);
 
-  const loadRecentItems = useCallback(async () => {
-    try {
-      // Get recently used apps from database (no cap: expanded view scrolls)
-      const recentApps = await getRecentApps();
-
-      let items: AppItemData[] = [];
-
-      if (recentApps.length > 0) {
-        // Use actual recently used apps
-        items = recentApps.map(app => {
-          const isBuiltIn = app.path.startsWith('builtin://');
-          return {
-            name: app.name,
-            path: app.path,
-            isBuiltIn,
-            toolId: isBuiltIn ? app.path.replace('builtin://', '') : undefined,
-          };
-        });
-      }
-
-      // If no recent apps, fetch from search
-      if (items.length === 0) {
-        const allApps = await safeInvoke('search_apps', { query: '' }) as { name: string; path: string }[] || [];
-        items = allApps.slice(0, RECENT_FALLBACK_COUNT).map(app => {
-          const isBuiltIn = app.path.startsWith('builtin://');
-          return {
-            name: app.name,
-            path: app.path,
-            isBuiltIn,
-            toolId: isBuiltIn ? app.path.replace('builtin://', '') : undefined,
-          };
-        });
-      }
-
-      // Fallback: if still empty, show built-in tools
-      if (items.length === 0) {
-        items = launcherEntries.map(tool => ({
-          name: tool.name,
-          path: `builtin://${tool.id}`,
-          isBuiltIn: true,
-          toolId: tool.id,
-        }));
-      }
-
-      setRecentItems(items);
-    } catch (err) {
-      console.error('Failed to load recent items:', err);
-      // On error, fallback to built-in tools
-      setRecentItems(launcherEntries.map(tool => ({
-        name: tool.name,
-        path: `builtin://${tool.id}`,
-        isBuiltIn: true,
-        toolId: tool.id,
-      })));
-    }
-  }, [getRecentApps, launcherEntries]);
-
-  // Load recent items (only actually used apps)
+  // 插件列表每次渲染都会重新生成，不能把它作为读取最近应用的依赖。
   useEffect(() => {
-    loadRecentItems();
-  }, [loadRecentItems]);
+    let revision = 0;
+    let disposed = false;
+    const loadRecentItems = async () => {
+      const request = ++revision;
+      let recent = await getRecentApps();
+      if (disposed || request !== revision) return;
+      if (!recent.length) {
+        const apps = await safeInvoke<AppItemData[]>('search_apps', { query: '' });
+        if (disposed || request !== revision) return;
+        recent = apps?.slice(0, RECENT_FALLBACK_COUNT) ?? [];
+      }
+      if (!recent.length) {
+        recent = getLauncherEntries().map(tool => ({ name: tool.name, path: 'builtin://' + tool.id }));
+      }
+      setRecentItems(recent.map(({ name, path }) => {
+        const isBuiltIn = path.startsWith('builtin://');
+        return { name, path, isBuiltIn, toolId: isBuiltIn ? path.slice('builtin://'.length) : undefined };
+      }));
+    };
+
+    void loadRecentItems();
+    const unlisten = listen('window:shown', () => {
+      if (disposed) return;
+      setIsExpanded(false);
+      void loadRecentItems();
+    });
+    return () => {
+      disposed = true;
+      void unlisten.then((remove) => remove()).catch(console.error);
+    };
+  }, [getRecentApps]);
 
   // Detect if text is valid, non-trivial JSON / JSONC (object or array);
   // jsonc-parser is used so pasted JSON with comments is also recognized,
@@ -618,7 +567,7 @@ export function LauncherView() {
         setSelectedIndex(prev => Math.max(prev - 1, 0));
         break;
       }
-      case 'Enter':
+      case 'Enter': {
         // 焦点在设置/展开按钮（选中已清空为 -1）：放行默认行为，让按钮点击生效
         if (!isNoteMode && selectedIndex < 0) return;
         e.preventDefault();
@@ -650,12 +599,11 @@ export function LauncherView() {
           }
           return;
         }
-        // 防抖窗口内的回车：先冲刷搜索再启动，避免命中陈旧结果
-        if (searchQuery && searchTimerRef.current !== null) {
-          clearTimeout(searchTimerRef.current);
-          searchTimerRef.current = null;
-          void (async () => {
-            const freshApps = await searchApps(searchQuery);
+        // 防抖中或已在途的搜索都要等当前输入的结果；中途改词不得启动旧应用。
+        const request = flushSearch();
+        if (request) {
+          void request.then((freshApps) => {
+            if (!freshApps || useAppStore.getState().searchQuery !== searchQuery) return;
             // 命中条目若在显示，与冲刷后的应用结果重新组装（保持在第一位）
             const freshItems = memoryEntry
               ? [memoryEntry, ...buildResults(freshApps)]
@@ -666,7 +614,7 @@ export function LauncherView() {
               (previousPath && freshItems.find(i => i.path === previousPath)) ||
               freshItems[Math.min(selectedIndex, freshItems.length - 1)];
             if (target) handleItemClick(target);
-          })();
+          });
         } else if (isSuggestMode && triggerSuggestions[selectedIndex]) {
           // @ 联想：以选中候选的剩余参数为载荷打开（@ti 123 → @time + arg "123"）
           const suggestion = triggerSuggestions[selectedIndex];
@@ -682,8 +630,9 @@ export function LauncherView() {
           handleItemClick(items[selectedIndex]);
         }
         break;
+      }
     }
-  }, [searchQuery, navItems, selectedIndex, setActiveView, addToast, setSearchQuery, searchApps, buildResults, handleItemClick, isNoteMode, noteContent, isTriggerMode, triggerMatch, triggerResult, isSuggestMode, triggerSuggestions, suggestResults, focusSettingsButton, focusExpandButton, focusGridItem, isListView, rowStep, memoryEntry]);
+  }, [searchQuery, navItems, selectedIndex, setActiveView, addToast, setSearchQuery, flushSearch, buildResults, handleItemClick, isNoteMode, noteContent, isTriggerMode, triggerMatch, triggerResult, isSuggestMode, triggerSuggestions, suggestResults, focusSettingsButton, focusExpandButton, focusGridItem, isListView, rowStep, memoryEntry]);
 
   return (
     <div

@@ -1,4 +1,4 @@
-import { useState, useCallback, useRef } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 
 export interface AppItem {
@@ -7,39 +7,48 @@ export interface AppItem {
   icon?: string;
 }
 
-export function useSearch() {
-  const [apps, setApps] = useState<AppItem[]>([]);
-  const [searchError, setSearchError] = useState<string | null>(null);
-  // 竞态序列号：慢后端时旧响应不得覆盖新结果
-  const searchSeqRef = useRef(0);
+export function useSearch(query: string) {
+  const [result, setResult] = useState<{ query: string; apps: AppItem[]; error: string | null } | null>(null);
+  const pending = useRef<(() => Promise<AppItem[] | null>) | null>(null);
 
-  // 返回搜索结果：调用方（如回车即时搜索）可绕过防抖直接使用新鲜结果
-  const searchApps = useCallback(async (query: string): Promise<AppItem[]> => {
-    const seq = ++searchSeqRef.current;
-    try {
-      // Check if we're in Tauri environment
-      if (typeof window !== 'undefined' && (window as unknown as { __TAURI__?: unknown }).__TAURI__) {
-        const results = await invoke<AppItem[]>('search_apps', { query });
-        if (seq === searchSeqRef.current) {
-          setApps(results);
-          setSearchError(null);
-        }
-        return results;
+  useEffect(() => {
+    setResult(null);
+    if (!query) return;
+    let disposed = false;
+    let request: Promise<AppItem[] | null> | undefined;
+    const search = async () => {
+      try {
+        const apps = '__TAURI__' in window ? await invoke<AppItem[]>('search_apps', { query }) : [];
+        if (disposed) return null;
+        setResult({ query, apps, error: null });
+        return apps;
+      } catch (err) {
+        if (disposed) return null;
+        console.error('Failed to search apps:', err);
+        setResult({ query, apps: [], error: err instanceof Error ? err.message : String(err) });
+        return [];
+      } finally {
+        if (!disposed) pending.current = null;
       }
-      if (seq === searchSeqRef.current) {
-        setApps([]);
-      }
-      return [];
-    } catch (err) {
-      console.error('Failed to search apps:', err);
-      if (seq === searchSeqRef.current) {
-        setApps([]);
-        // 暴露错误态：搜索失败不能伪装成"未找到"
-        setSearchError(err instanceof Error ? err.message : String(err));
-      }
-      return [];
-    }
-  }, []);
+    };
+
+    // 回车和防抖定时器共用同一个请求，输入变化或卸载后丢弃迟到的响应。
+    const run = () => (request ??= search());
+    let submitted = false;
+    pending.current = () => {
+      if (submitted) return Promise.resolve(null);
+      submitted = true;
+      return run();
+    };
+    const timer = setTimeout(run, 150);
+    return () => {
+      disposed = true;
+      pending.current = null;
+      clearTimeout(timer);
+    };
+  }, [query]);
+
+  const flushSearch = useCallback(() => pending.current?.(), []);
 
   const launchApp = useCallback(async (path: string, name: string) => {
     try {
@@ -78,9 +87,9 @@ export function useSearch() {
   }, []);
 
   return {
-    apps,
-    searchError,
-    searchApps,
+    apps: result?.query === query ? result.apps : [],
+    searchError: result?.query === query ? result.error : null,
+    flushSearch,
     launchApp,
     getRecentApps,
     recordAppUsage,

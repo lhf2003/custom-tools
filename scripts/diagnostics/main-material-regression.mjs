@@ -30,7 +30,8 @@ case 'get_settings':return {theme:${JSON.stringify(mode)},panel_alpha:.90,launch
 case 'get_setting':return args.key==='theme'?${JSON.stringify(mode)}:args.key==='guide.onboarding_completed'?'1':null;
 case 'get_recent_apps':return [{name:'测试记事本',path:'fixture://notepad',icon:null,pinyin_initials:'csjsb'}];
 case 'get_resident_status':return {enabled:true,available:true,reason:null,edge:'bottom',density:'full',scale_factor:1,bounds:null,taskbar_bounds:null};
-case 'check_version_changelog':return {is_new_version:false,current_version:'0.4.0',changelog:null};
+case 'check_version_changelog':return {is_new_version:false,current_version:'0.4.0',changelog:null,unread_changelogs:[]};
+case 'scan_plugins':case 'sync_plugin_shortcuts':return [];
 case 'plugin:window|scale_factor':return 1;
 case 'plugin:window|inner_size':return {width:900,height:600};
 case 'plugin:window|is_maximized':return false;

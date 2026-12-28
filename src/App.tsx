@@ -25,7 +25,6 @@ import {
   isBuiltInPluginEnabled,
   isPluginView,
   loadBuiltInPluginStates,
-  preloadPlugins,
 } from '@/plugins/registry';
 import { refreshExternalPlugins } from '@/plugins/external';
 import { getPluginShortcutConflicts } from '@/plugins/pluginShortcuts';
@@ -169,12 +168,6 @@ function App() {
     invoke('cleanup_old_changelogs', { keepCount: 10 }).catch((err: unknown) => {
       console.error('Failed to cleanup old changelogs:', err);
     });
-  }, []);
-
-  // 启动空闲时预加载全部插件 chunk：消灭首次进入插件的加载态（本地并行，不阻塞）
-  useEffect(() => {
-    const timer = setTimeout(preloadPlugins, 1000);
-    return () => clearTimeout(timer);
   }, []);
 
   // 扫描外部插件并合流注册表（仅启用的注册；全部结果供管理器展示）
