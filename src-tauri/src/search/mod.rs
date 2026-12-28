@@ -300,33 +300,29 @@ impl SearchIndex {
         // Sort by name alphabetically
         apps.sort_by(|a, b| a.name.to_lowercase().cmp(&b.name.to_lowercase()));
 
-        // Update cache
+        // 扫描器跳过不可访问的来源。全部来源都没有返回条目时保留上一版。
+        anyhow::ensure!(!apps.is_empty(), "未扫描到应用，已保留原有索引");
         if let Some(ref db_state) = db_state {
-            if let Ok(mut conn) = rusqlite::Connection::open(&db_state.0) {
-                let cache_entries: Vec<AppCacheEntry> = apps
-                    .iter()
-                    .map(|app| {
-                        let target_path = parse_shortcut_target(Path::new(&app.path))
-                            .unwrap_or_else(|| app.path.clone());
-                        let last_modified = app_cache::get_file_modified(Path::new(&app.path));
+            let mut conn = rusqlite::Connection::open(&db_state.0)?;
+            let cache_entries: Vec<AppCacheEntry> = apps
+                .iter()
+                .map(|app| {
+                    let target_path = parse_shortcut_target(Path::new(&app.path))
+                        .unwrap_or_else(|| app.path.clone());
+                    let last_modified = app_cache::get_file_modified(Path::new(&app.path));
 
-                        AppCacheEntry {
-                            name: app.name.clone(),
-                            path: app.path.clone(),
-                            target_path,
-                            last_modified,
-                            is_valid: true,
-                            pinyin_initials: app.pinyin_initials.clone(),
-                        }
-                    })
-                    .collect();
+                    AppCacheEntry {
+                        name: app.name.clone(),
+                        path: app.path.clone(),
+                        target_path,
+                        last_modified,
+                        is_valid: true,
+                        pinyin_initials: app.pinyin_initials.clone(),
+                    }
+                })
+                .collect();
 
-                if let Err(e) = app_cache::replace_batch(&mut conn, &cache_entries) {
-                    log::warn!("Failed to save cache: {}", e);
-                } else {
-                    log::info!("Saved {} entries to cache", cache_entries.len());
-                }
-            }
+            app_cache::replace_batch(&mut conn, &cache_entries)?;
         }
 
         log::info!(
@@ -854,18 +850,6 @@ impl SearchIndex {
     }
 
     pub fn refresh(&mut self) -> anyhow::Result<()> {
-        self.indexed = false;
-        self.apps.clear();
-
-        // Clear cache and rebuild
-        if let Some(ref db_state) = self.db_state {
-            if let Ok(conn) = rusqlite::Connection::open(&db_state.0) {
-                if let Err(e) = app_cache::clear_all(&conn) {
-                    log::warn!("Failed to clear cache: {}", e);
-                }
-            }
-        }
-
         self.refresh_in_background()
     }
 
